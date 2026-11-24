@@ -283,7 +283,7 @@ class CallNotificationServiceExtension : INotificationServiceExtension {
 
             val (title, body, acceptLabel, rejectLabel) = if (normalizedType == "chat") {
                 Quad(
-                    "Incoming Chat Request",
+                    "Incoming Chat Request, Dhwani Astro",
                     "$callerName wants to start a chat.",
                     "Accept",
                     "Reject"
@@ -291,7 +291,7 @@ class CallNotificationServiceExtension : INotificationServiceExtension {
             } else {
                 Quad(
                     callerName,
-                    "Incoming call",
+                    "Incoming Call, Dhwani Astro",
                     "Accept",
                     "Reject"
                 )
