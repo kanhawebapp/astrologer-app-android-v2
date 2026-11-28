@@ -60,16 +60,16 @@ export const HomeDashboardScreen: React.FC = () => {
     }
   }, [refresh, refreshDashboard]);
 
- useFocusEffect(
-  useCallback(() => {
-    StatusBar.setHidden(false);
-    StatusBar.setBarStyle('light-content');
-    StatusBar.setBackgroundColor('transparent', true);
-    StatusBar.setTranslucent(true);
+  useFocusEffect(
+    useCallback(() => {
+      StatusBar.setHidden(false);
+      StatusBar.setBarStyle('light-content');
+      StatusBar.setBackgroundColor('transparent', true);
+      StatusBar.setTranslucent(true);
 
-    refreshDashboard();
-  }, [refreshDashboard])
-);
+      refreshDashboard();
+    }, [refreshDashboard])
+  );
 
   const chartWidth = Math.max(Dimensions.get('window').width - 64, 200);
 
@@ -259,7 +259,10 @@ export const HomeDashboardScreen: React.FC = () => {
               <View style={styles.summaryGrid}>
                 <View style={styles.summaryItem}>
                   <Text style={[styles.summaryLabel, { color: theme.colors.textSecondary }]}>Earnings</Text>
-                  <Text style={[styles.summaryValue, { color: theme.colors.text }]}>₹{lastMonthData.earnings}</Text>
+
+                  <Text style={[styles.summaryValue, { color: theme.colors.text }]}>
+                    ₹{Number(lastMonthData.earnings).toFixed(1)}
+                  </Text>
                 </View>
                 <View style={styles.summaryItem}>
                   <Text style={[styles.summaryLabel, { color: theme.colors.textSecondary }]}>Calls</Text>
