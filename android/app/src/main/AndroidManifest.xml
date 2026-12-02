@@ -57,6 +57,11 @@
         android:theme="@style/AppTheme">
 
         <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="true"
+            tools:replace="android:value" />
+
+        <meta-data
             android:name="com.onesignal.NotificationServiceExtension"
             android:value="partner.dhwaniastro.com.CallNotificationServiceExtension" />
 

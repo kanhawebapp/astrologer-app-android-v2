@@ -1,6 +1,6 @@
 {
   "name": "DhwaniPartner",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
@@ -20,6 +20,7 @@
     "@react-native-community/netinfo": "^12.0.1",
     "@react-native-firebase/analytics": "^23.8.6",
     "@react-native-firebase/app": "^23.8.6",
+    "@react-native-firebase/crashlytics": "^23.8.6",
     "@react-native-firebase/messaging": "^23.8.6",
     "@react-native-vector-icons/lucide": "^12.4.3",
     "@react-navigation/bottom-tabs": "^6.6.1",
