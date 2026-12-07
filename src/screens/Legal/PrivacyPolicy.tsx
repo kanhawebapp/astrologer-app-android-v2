@@ -1,14 +1,14 @@
 import React from 'react';
-import { View, StyleSheet, ActivityIndicator } from 'react-native';
-import { WebView } from 'react-native-webview';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Header } from '../../components';
-import { useNavigation } from '@react-navigation/native';
-import { useTheme } from '../../hooks/useTheme';
+import {View, StyleSheet, ActivityIndicator} from 'react-native';
+import {WebView} from 'react-native-webview';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {Header} from '../../components';
+import {useNavigation} from '@react-navigation/native';
+import {useTheme} from '../../hooks/useTheme';
 
 export const PrivacyPolicy: React.FC = () => {
   const navigation = useNavigation();
-  const { theme } = useTheme();
+  const {theme} = useTheme();
   const insets = useSafeAreaInsets();
 
   return (
@@ -27,7 +27,9 @@ export const PrivacyPolicy: React.FC = () => {
       />
       <View style={styles.webViewWrapper}>
         <WebView
-          source={{ uri: 'https://dhwaniastro.com/astrologer/privacy-policy' }}
+          source={{
+            uri: 'https://dhwaniastro.com/astrologer/privacy-policy',
+          }}
           originWhitelist={['*']}
           scrollEnabled
           nestedScrollEnabled

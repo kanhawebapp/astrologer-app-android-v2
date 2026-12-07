@@ -1,12 +1,12 @@
 import React from 'react';
-import { View, Image, StyleSheet, TouchableOpacity } from 'react-native';
+import {View, Image, StyleSheet, TouchableOpacity} from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import LinearGradient from 'react-native-linear-gradient';
-import { AppText } from '../../../../components/common/AppText';
-import { useTheme } from '../../../../hooks/useTheme';
-import { AccountProfile } from '../../domain/types';
-import { endLive } from '../../../availability/data/liveSessionRepository';
-import { Config } from '../../../../config/env';
+import {AppText} from '../../../../components/common/AppText';
+import {useTheme} from '../../../../hooks/useTheme';
+import {AccountProfile} from '../../domain/types';
+import {endLive} from '../../../availability/data/liveSessionRepository';
+import {Config} from '../../../../config/env';
 
 interface ProfileHeaderProps {
   profile: AccountProfile;
@@ -17,17 +17,16 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   profile,
   onEditPress,
 }) => {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
 
   const getInitials = (name: string): string => {
     return name
       .split(' ')
       .map(n => n[0])
-      .join('') 
+      .join('')
       .toUpperCase()
       .slice(0, 2);
   };
- 
 
   const IMAGE_BASE_URL = 'https://dhwaniastro.com';
 
@@ -36,11 +35,10 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
       ? `${IMAGE_BASE_URL}${profile.avatar}`
       : null;
 
-
     if (imageUrl) {
       return (
         <Image
-          source={{ uri: imageUrl }}
+          source={{uri: imageUrl}}
           style={styles.avatar}
           resizeMode="cover"
         />
@@ -56,12 +54,8 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
             backgroundColor: theme.colors.primary,
           },
         ]}>
-        <AppText
-          variant="h3"
-          color={theme.colors.white}>
-          {getInitials(
-            profile.displayName || profile.name,
-          )}
+        <AppText variant="h3" color={theme.colors.white}>
+          {getInitials(profile.displayName || profile.name)}
         </AppText>
       </View>
     );
@@ -90,8 +84,8 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   return (
     <LinearGradient
       colors={[theme.colors.primary, theme.colors.primaryDark]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
+      start={{x: 0, y: 0}}
+      end={{x: 1, y: 1}}
       style={styles.container}>
       <View style={styles.headerRow}>
         <View style={styles.avatarContainer}>
@@ -127,10 +121,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
             </AppText>
           </View>
           <View
-            style={[
-              styles.statDivider,
-              { backgroundColor: theme.colors.white },
-            ]}
+            style={[styles.statDivider, {backgroundColor: theme.colors.white}]}
           />
           <View style={styles.statItem}>
             <AppText variant="h5" color={theme.colors.white}>
@@ -148,13 +139,13 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    padding:5,
+    padding: 5,
     marginHorizontal: 16,
     // marginTop: 16,
     borderRadius: 20,
     elevation: 4,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: {width: 0, height: 4},
     shadowOpacity: 0.2,
     shadowRadius: 8,
   },
