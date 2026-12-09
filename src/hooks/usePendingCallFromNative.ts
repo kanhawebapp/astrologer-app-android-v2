@@ -187,6 +187,7 @@ try {
   }
 
   processedRef.current = true;
+  let shouldClearPending = true;
 
   if (pending.action === 'partner.dhwaniastro.com.ACCEPT_CALL') {
     handleAcceptCall(pending.data);
@@ -203,16 +204,23 @@ try {
     handleAcceptChat(pending.data);
 
   } else if (pending.action === 'partner.dhwaniastro.com.REJECT_CHAT') {
-    handleRejectChat(pending.data);
+    const rejected = await handleRejectChat(pending.data);
+    if (!rejected) {
+      // Keep pending action so AppState 'active' can retry after socket connects.
+      shouldClearPending = false;
+      processedRef.current = false;
+    }
   }
 
-  try {
-    await CallNotificationModule.clearPendingAction();
-  } catch (error) {
-    console.log(
-      '[NATIVE_CALL] ❌ clearPendingAction failed =',
-      error,
-    );
+  if (shouldClearPending) {
+    try {
+      await CallNotificationModule.clearPendingAction();
+    } catch (error) {
+      console.log(
+        '[NATIVE_CALL] ❌ clearPendingAction failed =',
+        error,
+      );
+    }
   }
 
 } catch (error) {
@@ -462,14 +470,45 @@ try {
 
   const handleRejectChat = async (
     data: Record<string, any> | undefined,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     // Must behave exactly like pressing ChatRequestCard "Reject".
     // Business logic lives in ChatRequestCard handlers.
+    // Kill Mode cold-start: wait until socket is connected+registered before
+    // triggering reject, otherwise chat_rejected_astrologer is dropped.
     if (!data || typeof data !== 'object') {
-      return;
+      return false;
     }
     ringtoneManager.stopRingtone();
-    handleChatRejectFromNative(data);
+
+    // Auth hydration supplies the token SocketAuthBridge needs to connect.
+    await waitForAuthUserId();
+
+    console.log(
+      `[REJECT_CHAT_SOCKET] Waiting for socket ready... connected=${socketManager.isConnected()}`,
+    );
+
+    const ready = await withTimeout(
+      socketManager.ensureSocketReady(),
+      25000,
+      () => {
+        console.log(
+          '[REJECT_CHAT_SOCKET] ❌ Socket not ready within 25s (timeout)',
+        );
+      },
+    );
+
+    const connected = socketManager.isConnected();
+    console.log(`[REJECT_CHAT_SOCKET] Socket Connected: ${connected}`);
+
+    if (ready === null || !connected) {
+      console.log(
+        '[REJECT_CHAT_SOCKET] ❌ Aborting reject — socket not connected. Pending action retained for retry.',
+      );
+      return false;
+    }
+
+    await handleChatRejectFromNative(data);
+    return true;
   };
 
   useEffect(() => {

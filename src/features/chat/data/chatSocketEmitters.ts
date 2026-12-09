@@ -48,9 +48,24 @@ async acceptChatAstrologer(
 
 
   async rejectChat(sessionId: string, astrologerId: string, roomId?: string): Promise<void> {
-    console.log("i am here for chat reject newww")
+    const connected = socketManager.isConnected();
+    console.log(`[REJECT_CHAT_SOCKET] Socket Connected: ${connected}`);
+    console.log('[REJECT_CHAT_SOCKET] emit chat_rejected_astrologer', {
+      astro_id: astrologerId,
+      room_id: roomId,
+    });
+
+    if (!connected) {
+      console.log(
+        '[REJECT_CHAT_SOCKET] ❌ Cannot emit — socket disconnected',
+      );
+      throw new Error(
+        '[REJECT_CHAT_SOCKET] Socket not connected, cannot emit chat_rejected_astrologer',
+      );
+    }
+
     await socketManager.emit(ChatSocketEvents.REJECT_CHAT, {
-      astro_id:astrologerId,
+      astro_id: astrologerId,
       room_id: roomId,
     });
   }
