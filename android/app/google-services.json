@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "863523880494",
-    "project_id": "astrologer-v2-e299b",
-    "storage_bucket": "astrologer-v2-e299b.firebasestorage.app"
+    "project_number": "187867402315",
+    "project_id": "astrologer-2026",
+    "storage_bucket": "astrologer-2026.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:863523880494:android:1dbbd63ce2457c042769bf",
+        "mobilesdk_app_id": "1:187867402315:android:eb3754ed01144f5080fdce",
         "android_client_info": {
           "package_name": "partner.dhwaniastro.com"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDnQzml9CwKY5pACX6yNuiuwZQZQLo9BSQ"
+          "current_key": "AIzaSyDeUncOqcb7e37qk0qjq2oEj_QgusBdhOQ"
         }
       ],
       "services": {
