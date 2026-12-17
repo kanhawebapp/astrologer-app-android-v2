@@ -7,12 +7,14 @@ import type {
 
 const DEBUG_PREFIX = '[OneSignal]';
 
-// const ONESIGNAL_APP_ID = 'a26df6aa-88d3-46db-8f39-e09f50059e01'; //old key dhwani astro account
+const ONESIGNAL_APP_ID = 'a26df6aa-88d3-46db-8f39-e09f50059e01'; //old key dhwani astro account
 // const ONESIGNAL_APP_ID = '39283c1e-760a-4aac-bcb0-6ee16864249d';
-const ONESIGNAL_APP_ID = '2e3bf63d-162e-47d7-ad55-bc38c23f02ae';
+// const ONESIGNAL_APP_ID = '2e3bf63d-162e-47d7-ad55-bc38c23f02ae';
 
-
-export type { NotificationClickEvent, NotificationWillDisplayEvent } from 'react-native-onesignal';
+export type {
+  NotificationClickEvent,
+  NotificationWillDisplayEvent,
+} from 'react-native-onesignal';
 
 export type PushSubscriptionListener = (playerId: string | null) => void;
 export type NotificationClickListener = (event: NotificationClickEvent) => void;
