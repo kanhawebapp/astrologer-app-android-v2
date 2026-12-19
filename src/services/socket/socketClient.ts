@@ -1,10 +1,10 @@
-import { io, Socket } from 'socket.io-client';
+import {io, Socket} from 'socket.io-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Config } from '../../config/env';
-import { AuthEvents } from './socketEvents';
-import { SocketNamespaces } from './socketEvents';
- 
-const SOCKET_URL = 'https://dhwaniastro.com';
+import {Config} from '../../config/env';
+import {AuthEvents} from './socketEvents';
+import {SocketNamespaces} from './socketEvents';
+
+const SOCKET_URL = 'https://staging.dhwaniastro.com';
 const SOCKET_NAMESPACE = SocketNamespaces.DHWANI_ASTRO;
 const SOCKET_FULL_URL = `${SOCKET_URL}${SOCKET_NAMESPACE}`;
 const SOCKET_PATH = '/astro-websocket-service-v2/socket.io';
@@ -20,7 +20,7 @@ class SocketClient {
   private socket: Socket | null = null;
   private currentToken: string | null = null;
   private initPromise: Promise<Socket> | null = null;
-  private debugLoggers: { incoming: boolean; outgoing: boolean } = {
+  private debugLoggers: {incoming: boolean; outgoing: boolean} = {
     incoming: true,
     outgoing: true,
   };
@@ -248,7 +248,7 @@ class SocketClient {
     socket.on(AuthEvents.AUTH_REQUIRED, () => {
       // console.log(`🔑 ${DEBUG_PREFIX} authRequired event received`);
       if (this.currentToken) {
-        socket.emit('authenticate', { token: this.currentToken });
+        socket.emit('authenticate', {token: this.currentToken});
         // console.log(`🔑 ${DEBUG_PREFIX} Token sent via authenticate event`);
         // console.log(
         //   `   Token preview: ${this.currentToken.substring(0, 10)}...`,
