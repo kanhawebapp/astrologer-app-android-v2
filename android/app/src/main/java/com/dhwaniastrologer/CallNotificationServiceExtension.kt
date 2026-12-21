@@ -661,7 +661,7 @@ val timeOfBirth = firstNonEmpty(
         )
         android.util.Log.d(
             "CallExtension",
-            "API=${Build.VERSION.SDK_INT} [showCustomNotification] DUMP notification before notify: [icon=$title, channel=incoming_call_channel, category=CATEGORY_CALL, priority=HIGH, ongoing=true, fullScreen=false, contentIntent=none, style=none, notificationId=$notificationId, requestType=$requestType, acceptAction=$acceptAction, rejectAction=$rejectAction]"
+            "API=${Build.VERSION.SDK_INT} [showCustomNotification] DUMP notification before notify: [icon=$title, channel=incoming_call_channel, category=CATEGORY_CALL, priority=HIGH, ongoing=false, fullScreen=false, contentIntent=none, style=none, notificationId=$notificationId, requestType=$requestType, acceptAction=$acceptAction, rejectAction=$rejectAction]"
         )
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(notificationId, notification)
@@ -695,7 +695,7 @@ val timeOfBirth = firstNonEmpty(
             .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
             .setVibrate(longArrayOf(0, 1000, 500, 1000))
             .setAutoCancel(false)
-            .setOngoing(true)
+            .setOngoing(false)
             .setTimeoutAfter(60000)
             .setContentIntent(null)
             .addAction(R.drawable.ic_accept_call, acceptLabel, acceptPendingIntent)
@@ -703,6 +703,10 @@ val timeOfBirth = firstNonEmpty(
             .setColor(ContextCompat.getColor(context, R.color.call_accept_green))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
+            .apply {
+                // Let System UI repeat short ringtones until dismissal, cancellation or expiry.
+                flags = flags or Notification.FLAG_INSISTENT
+            }
     }
 
     private fun createNotificationChannel(context: Context) {
