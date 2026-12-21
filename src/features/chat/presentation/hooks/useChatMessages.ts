@@ -119,6 +119,8 @@ export const useChatMessages = () => {
         data.session_id || data.sessionId || data.sessionID || '';
       const msg_id =
         data.id || data.msg_id || data.messageId || `msg_${Date.now()}`;
+      const clientMsgId = data.msg_id || data.msgId || undefined;
+      const serverId = data.id ? String(data.id) : undefined;
 
       console.log(`${DEBUG_PREFIX} [RECEIVE_MESSAGE] Normalized values:`, {
         room_id,
@@ -147,6 +149,8 @@ export const useChatMessages = () => {
         console.log("📩 Incoming replyTo:", data.replyTo);
         const message: ChatMessage = {
           id: msg_id,
+          msgId: clientMsgId,
+          serverId,
           roomId: incomingRoomId,
           sessionId: activeSession.sessionId || session_id,
           senderId: sender_id || activeSession.userId || 'unknown',
@@ -198,6 +202,8 @@ text: messageText,
           console.log("📩 Incoming replyTo:", data.replyTo);
           const message: ChatMessage = {
             id: msg_id,
+            msgId: clientMsgId,
+            serverId,
             roomId: firstRequest.roomId,
             sessionId: firstRequest.sessionId || session_id,
             senderId: sender_id || firstRequest.userId || 'unknown',
@@ -249,6 +255,8 @@ text: messageText,
 
       const message: ChatMessage = {
         id: msg_id,
+        msgId: clientMsgId,
+        serverId,
         roomId: room_id,
         sessionId:
           session_id || activeSession?.sessionId || `session_${room_id}`,

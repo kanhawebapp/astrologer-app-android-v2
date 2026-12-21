@@ -5,7 +5,13 @@ import { useDispatch, useSelector } from 'react-redux';
 import { RootState, AppDispatch } from '../../../../store';
 import { setActiveChat } from '../../../../store/slices/chatSlice';
 import { selectMessagesByRoom } from '../../../../store/selectors/chatSelectors';
-import { useChatSocket, useChatMessages, useChatTimer, usePreviousRemedies } from '../hooks';
+import {
+  useChatSocket,
+  useChatMessages,
+  useChatTimer,
+  usePreviousRemedies,
+  useMissedMessageRecovery,
+} from '../hooks';
 import type { ChatMessage, ReplyToData } from '../../domain/chatTypes';
 import { RootStackParamList } from '../../../../navigation/types';
 import { socketManager } from '../../../../services/socket/socketManager';
@@ -119,6 +125,8 @@ export const useChatViewModel = () => {
   );
   const currentMessages = useSelector(selectCurrentMessages);
 
+  useMissedMessageRecovery(effectiveRoomId);
+
   // Typing indicator state
   const typingInfo = useSelector((state: RootState) => state.chat.typingInfo);
   const isUserTypingIndicator =
@@ -126,12 +134,6 @@ export const useChatViewModel = () => {
     Object.values(typingInfo).some(
       t => t.roomId === activeSession.roomId && t.isTyping,
     );
-
-  useEffect(() => {
-    return () => {
-      socketManager.off('typing');
-    };
-  }, []);
 
   // Current request
   const currentRequest =

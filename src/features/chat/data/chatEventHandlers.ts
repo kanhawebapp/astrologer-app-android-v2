@@ -12,6 +12,7 @@ import { setChatUser, setChatRequest } from '../../../store/slices/userSlice';
 import { callbackManager, ChatSocketCallbacks } from './callbackManager';
 import { debounceManager } from './debounceManager';
 import { roomSessionManager } from './roomSessionManager';
+import { roomDevLog } from './activeRoomJoin';
 
 const REQUIRED_CHAT_EVENTS = [
   'new_chat_request',
@@ -377,6 +378,11 @@ const setupReceiveMessageHandler = () => {
     }
 
     const roomId = incomingRoomId || activeSession?.roomId || '';
+    roomDevLog('receive_message', {
+      roomId,
+      activeRoomId: activeSession?.roomId,
+      msgId: data?.msg_id || data?.msgId || data?.id,
+    });
 
     const finalMessage = {
       ...data,

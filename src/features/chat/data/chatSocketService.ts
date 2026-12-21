@@ -11,6 +11,7 @@ import {
   clearProcessedRequests,
 } from './chatEventHandlers';
 import { debounceManager } from './debounceManager';
+import { markRoomJoined } from './activeRoomJoin';
 
 class ChatSocketService {
   private static instance: ChatSocketService;
@@ -141,6 +142,7 @@ await chatSocketEmitters.acceptChatAstrologer( sessionId, roomId, userId, astroI
     // console.log('=========================');
     // console.log('joinChat payload:', JSON.stringify(joinChatPayload, null, 2));
     await socketManager.emit('joinChat', joinChatPayload);
+    markRoomJoined(roomId);
     // console.log('[CHAT_ACCEPT_TRACE] after joinChat emit');
     // console.log('timestamp:', new Date().toISOString());
     // console.log('roomId:', roomId);

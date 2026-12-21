@@ -82,6 +82,12 @@ export interface ChatMessage {
   timestamp: number;
   status: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
   isOwn: boolean;
+  // Client-generated message id (socket `msg_id` / API `msgId`).
+  msgId?: string;
+  // Backend database id (API `id`).
+  serverId?: string;
+  // Raw time string from getCurrentChatMessages, e.g. "06:25:55 PM".
+  createdAt?: string;
 }
 
 export interface ChatRequest {

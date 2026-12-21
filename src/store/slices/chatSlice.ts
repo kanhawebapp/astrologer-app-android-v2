@@ -41,6 +41,12 @@ interface ChatState {
 // not from src/features/chat/data/chatSlice.ts.
 
 
+// Every identifier a message may be known by (local id, client msgId, server id).
+const getMessageKeys = (message: ChatMessage): string[] =>
+  [message.id, message.msgId, message.serverId]
+    .filter(key => key !== undefined && key !== null && key !== '')
+    .map(String);
+
 const initialState: ChatState = {
   chats: [],
   activeChatId: null,
@@ -265,8 +271,9 @@ const chatSlice = createSlice({
           `[chatSlice] 🆕 Created message array for roomId: "${roomId}"`,
         );
       }
-      const exists = state.messages[roomId].find(
-        m => m.id === action.payload.id,
+      const incomingKeys = getMessageKeys(action.payload);
+      const exists = state.messages[roomId].find(m =>
+        getMessageKeys(m).some(key => incomingKeys.includes(key)),
       );
       if (!exists) {
         state.messages[roomId].push(action.payload);
@@ -279,6 +286,74 @@ const chatSlice = createSlice({
       console.log(
         `[chatSlice] 📊 Redux message keys:`,
         Object.keys(state.messages),
+      );
+    },
+    // Merges server history into the room without replacing it: socket and
+    // optimistic messages already in state are kept, and missing history
+    // messages are inserted after the last history message that is already
+    // present locally, preserving the server's chronological order.
+    mergeRoomMessages: (
+      state,
+      action: PayloadAction<{ roomId: string; messages: ChatMessage[] }>,
+    ) => {
+      const { roomId, messages: incoming } = action.payload;
+      if (!roomId || incoming.length === 0) {
+        return;
+      }
+      const existing = state.messages[roomId] || [];
+
+      const positionByKey = new Map<string, number>();
+      existing.forEach((message, index) => {
+        getMessageKeys(message).forEach(key => positionByKey.set(key, index));
+      });
+
+      const insertsAfter = new Map<number, ChatMessage[]>();
+      const seenIncoming = new Set<string>();
+      let anchor = -1;
+      let insertedCount = 0;
+
+      incoming.forEach(message => {
+        const keys = getMessageKeys(message);
+        if (keys.length === 0 || keys.some(key => seenIncoming.has(key))) {
+          return;
+        }
+        keys.forEach(key => seenIncoming.add(key));
+
+        const matchedKey = keys.find(key => positionByKey.has(key));
+        if (matchedKey !== undefined) {
+          const index = positionByKey.get(matchedKey)!;
+          const local = existing[index];
+          if (!local.msgId && message.msgId) {
+            local.msgId = message.msgId;
+          }
+          if (!local.serverId && message.serverId) {
+            local.serverId = message.serverId;
+          }
+          anchor = index;
+          return;
+        }
+
+        const bucket = insertsAfter.get(anchor) || [];
+        bucket.push(message);
+        insertsAfter.set(anchor, bucket);
+        insertedCount += 1;
+      });
+
+      if (insertedCount === 0) {
+        return;
+      }
+
+      const merged: ChatMessage[] = [...(insertsAfter.get(-1) || [])];
+      existing.forEach((message, index) => {
+        merged.push(message);
+        const bucket = insertsAfter.get(index);
+        if (bucket) {
+          merged.push(...bucket);
+        }
+      });
+      state.messages[roomId] = merged;
+      console.log(
+        `[chatSlice] 🔄 mergeRoomMessages - roomId: "${roomId}", recovered: ${insertedCount}, total: ${merged.length}`,
       );
     },
     updateMessageStatus: (
@@ -404,6 +479,7 @@ export const {
   endChatSession,
   resetChatStatus,
   addMessage,
+  mergeRoomMessages,
   updateMessageStatus,
   removePendingMessage,
   addPendingMessage,
