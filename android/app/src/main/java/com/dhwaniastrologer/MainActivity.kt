@@ -315,7 +315,7 @@ val timeOfBirth =
     Log.d("ANDROID_CALL_DISMISS", "action=$actionLabel notificationId=$notificationId")
 
     val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    manager.cancel(notificationId)
+    manager.cancel(intent?.getStringExtra("extra_chat_tag"), notificationId)
 
     Log.d("ANDROID_CALL_DISMISS", "custom notification cancelled")
   }

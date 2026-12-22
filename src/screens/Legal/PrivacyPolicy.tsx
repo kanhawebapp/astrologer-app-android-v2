@@ -28,7 +28,7 @@ export const PrivacyPolicy: React.FC = () => {
       <View style={styles.webViewWrapper}>
         <WebView
           source={{
-            uri: 'https://dhwaniastro.com/astrologer/privacy-policy',
+            uri: 'https://staging.dhwaniastro.com/astrologer/privacy-policy',
           }}
           originWhitelist={['*']}
           scrollEnabled

@@ -28,6 +28,12 @@ private data class Quad(
 class CallNotificationServiceExtension : INotificationServiceExtension {
 
     companion object {
+        private const val CHAT_PREFS = "pending_chat_notifications"
+        private val notificationLock = Any()
+        private const val CALL_PREFS = "pending_call_notifications"
+        private fun prefsName(kind: String) = if (kind == "chat") CHAT_PREFS else CALL_PREFS
+        private fun notificationTag(kind: String, roomId: String) = "$kind:$roomId"
+
         private const val SCREEN_WAKE_TAG = "ONESIGNAL_SCREEN_WAKE"
         private const val SCREEN_WAKE_MS = 10_000L
         private val screenWakeHandler = Handler(Looper.getMainLooper())
@@ -100,6 +106,39 @@ class CallNotificationServiceExtension : INotificationServiceExtension {
             additionalData?.optString("notificationType", ""),
             additionalData?.optString("requestType", "")
         )
+
+        if (notification.title == "Cancel Request") {
+            event.preventDefault()
+            val roomId = notificationRoomId(additionalData)
+            android.util.Log.d("CallExtension", "CANCEL_RECEIVED type=$notificationType room_id=$roomId")
+            if (roomId.isEmpty()) {
+                android.util.Log.d("CallExtension", "CANCEL_MAPPING_NOT_FOUND missing room ID")
+                return
+            }
+            synchronized(notificationLock) {
+                val manager = event.context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                var found = false
+                // The cancellation type may differ from the original request type.
+                for (kind in listOf("call", "chat")) {
+                    val prefs = event.context.getSharedPreferences(prefsName(kind), Context.MODE_PRIVATE)
+                    val id = prefs.getInt(roomId, -1)
+                    if (id < 0) continue
+
+                    found = true
+                    val tag = notificationTag(kind, roomId)
+                    android.util.Log.d("CallExtension", "CANCEL_MATCH room_id=$roomId tag=$tag id=$id")
+                    manager.cancel(tag, id)
+                    android.util.Log.d("CallExtension", "CANCEL_SUCCESS room_id=$roomId tag=$tag id=$id")
+                    if (!prefs.edit().remove(roomId).commit()) {
+                        android.util.Log.e("CallExtension", "Failed to remove mapping tag=$tag id=$id")
+                    }
+                }
+                if (!found) {
+                    android.util.Log.d("CallExtension", "CANCEL_MAPPING_NOT_FOUND room_id=$roomId")
+                }
+            }
+            return
+        }
 
         android.util.Log.d(
             "CallExtension",
@@ -567,8 +606,14 @@ val timeOfBirth = firstNonEmpty(
             else -> "partner.dhwaniastro.com.REJECT_CALL"
         }
 
+        val kind = if (requestType == "chat_request") "chat" else "call"
+        val pendingRoom = notificationRoomId(additionalData)
+        // MainActivity reads extra_chat_tag for both call and chat actions.
+        val tag = pendingRoom.takeIf { it.isNotEmpty() }?.let { notificationTag(kind, it) }
+
         val acceptIntent = Intent(context, MainActivity::class.java).apply {
             action = acceptAction
+            if (tag != null) putExtra("extra_chat_tag", tag)
             putExtra("extra_notification_id", notificationKey)
             putExtra("extra_room_id", roomId)
             putExtra("extra_call_id", callId)
@@ -599,6 +644,7 @@ val timeOfBirth = firstNonEmpty(
 
         val rejectIntent = Intent(context, MainActivity::class.java).apply {
             action = rejectAction
+            if (tag != null) putExtra("extra_chat_tag", tag)
             putExtra("extra_notification_id", notificationKey)
             putExtra("extra_room_id", roomId)
             putExtra("extra_call_id", callId)
@@ -664,7 +710,17 @@ val timeOfBirth = firstNonEmpty(
             "API=${Build.VERSION.SDK_INT} [showCustomNotification] DUMP notification before notify: [icon=$title, channel=incoming_call_channel, category=CATEGORY_CALL, priority=HIGH, ongoing=false, fullScreen=false, contentIntent=none, style=none, notificationId=$notificationId, requestType=$requestType, acceptAction=$acceptAction, rejectAction=$rejectAction]"
         )
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(notificationId, notification)
+        if (tag == null) {
+            manager.notify(notificationId, notification)
+        } else synchronized(notificationLock) {
+            manager.notify(tag, notificationId, notification)
+            val prefs = context.getSharedPreferences(prefsName(kind), Context.MODE_PRIVATE)
+            if (prefs.edit().putInt(pendingRoom, notificationId).commit()) {
+                android.util.Log.d("CallExtension", "NOTIFICATION_STORED tag=$tag room_id=$pendingRoom id=$notificationId")
+            } else {
+                android.util.Log.e("CallExtension", "Failed to store mapping tag=$tag room_id=$pendingRoom id=$notificationId")
+            }
+        }
         android.util.Log.d(
             "NATIVE_NOTIFICATION",
             "notification displayed - action buttons only"
@@ -726,6 +782,11 @@ val timeOfBirth = firstNonEmpty(
             manager.createNotificationChannel(channel)
         }
     }
+
+    private fun notificationRoomId(data: JSONObject?): String =
+        sequenceOf("room_id", "roomId")
+            .map { data?.optString(it, "")?.trim().orEmpty() }
+            .firstOrNull { it.isNotEmpty() && it != "null" }.orEmpty()
 
     private fun firstNonEmpty(vararg values: String?): String {
         for (value in values) {
