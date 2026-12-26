@@ -231,6 +231,26 @@ const chatSlice = createSlice({
 
       // console.log('[REDUX setActiveSession] AFTER - chatRequests.length:', state.chatRequests.length, 'chatStatus:', state.chatStatus, 'activeSession:', !!state.activeSession);
     },
+    applyActiveChatDetails: (state, action: PayloadAction<ActiveChatSession>) => {
+      const current = state.activeSession;
+      const incoming = action.payload;
+      if (
+        state.chatStatus !== 'ACTIVE' ||
+        !current ||
+        current.sessionId !== incoming.sessionId ||
+        current.roomId !== incoming.roomId ||
+        current.userId !== incoming.userId ||
+        current.astrologerId !== incoming.astrologerId
+      ) return;
+
+      current.remainingTime = incoming.remainingTime;
+      if (incoming.customerProfile) {
+        current.customerProfile = {...current.customerProfile, ...incoming.customerProfile};
+        if (incoming.customerProfile.userName) {
+          current.userName = incoming.customerProfile.userName;
+        }
+      }
+    },
     updateSessionTime: (state, action: PayloadAction<number>) => {
       if (state.activeSession) {
         state.activeSession.remainingTime = action.payload;
@@ -473,6 +493,7 @@ export const {
   addChatRequest,
   removeChatRequest,
   clearChatRequests,
+  applyActiveChatDetails,
   setActiveSession,
   updateSessionTime,
   decrementSessionTime,

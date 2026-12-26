@@ -194,6 +194,7 @@ import { AppText } from '../../../../components/common/AppText';
 import { useTheme } from '../../../../hooks/useTheme';
 
 interface ChatHeaderProps {
+  customerName?: string;
   userName: string;
   userProfilePic?: string;
   onBackPress?: () => void;
@@ -209,7 +210,8 @@ interface ChatHeaderProps {
 }
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
-  userName,
+  userName: fallbackName,
+  customerName,
   onCancelPress,
   showCancelButton = false,
   formattedTime = '00:00',
@@ -220,6 +222,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
 }) => {
   const { theme } = useTheme();
 
+  const userName = customerName?.trim() || fallbackName;
   const avatarLetter =
     userName?.trim()?.charAt(0)?.toUpperCase() || '?';
 

@@ -1,5 +1,5 @@
 import {graphqlRequest} from '../../../services/graphqlClient';
-import {ActiveChatSession, ChatRoomUI} from '../domain/chatTypes';
+import {ActiveCustomerProfile, ActiveChatSession, ChatRoomUI} from '../domain/chatTypes';
 
 const GET_CHAT_HISTORY_QUERY = `
   query GetChatHistory($page: Int, $limit: Int) {
@@ -106,16 +106,17 @@ const GET_ACTIVE_CHAT_QUERY = `
       success
       message
       data {
-        roomId sessionId userId astrologerId
+        roomId sessionId userId astrologerId intakeId
+        userName gender dob birthTime birthPlace latitude longitude
         startTime endTime appliedOffer ratePerMin chatTime
-        totalSeconds elapsedSeconds remainingSeconds isExpired
+        totalSeconds elapsedSeconds remainingSeconds remainingMinutes isExpired
       }
     }
   }
 `;
 
 interface ActiveChatData
-  extends NonNullable<ActiveChatSession['restoredTiming']> {
+  extends ActiveCustomerProfile, NonNullable<ActiveChatSession['restoredTiming']> {
   roomId: string;
   sessionId: string;
   userId: string;
@@ -145,34 +146,39 @@ export const getActiveChatByAstrologerId = async (
       data: ActiveChatData | null;
     } | null;
   }>({query: GET_ACTIVE_CHAT_QUERY, token});
-  const result = response.getActiveChatByAstrologerId;
+  const result = response?.getActiveChatByAstrologerId;
   const data = result?.data;
-
-  console.log('Data>.>>>>>>>', result);
 
   if (
     result?.success !== true ||
     !data ||
-    data.isExpired !== false ||
+    typeof data.isExpired !== 'boolean' ||
     data.astrologerId !== astrologerId ||
     ![data.roomId, data.sessionId, data.userId].every(
       id => typeof id === 'string' && id.trim().length > 0,
     ) ||
-    !Number.isFinite(data.remainingSeconds) ||
-    data.remainingSeconds <= 0
+    (!data.isExpired &&
+      (!Number.isFinite(data.remainingSeconds) || data.remainingSeconds < 0))
   )
     return null;
 
   const {endTime, elapsedSeconds, totalSeconds, chatTime} = data;
   const now = Date.now();
-  const remainingTime = Math.floor(data.remainingSeconds);
-  if (remainingTime <= 0) return null;
+  const remainingTime = data.isExpired ? 0 : Math.floor(data.remainingSeconds);
+  const customerProfile: ActiveCustomerProfile = {};
+  for (const key of ['userName', 'gender', 'dob', 'birthTime', 'birthPlace'] as const) {
+    const value = data[key];
+    if (typeof value === 'string' && value.trim()) {
+      customerProfile[key] = value.trim();
+    }
+  }
 
   return {
     roomId: data.roomId,
     sessionId: data.sessionId,
     userId: data.userId,
-    userName: 'User',
+    userName: customerProfile.userName || 'User',
+    customerProfile: Object.keys(customerProfile).length ? customerProfile : undefined,
     astrologerId,
     astrologerName: 'Astrologer',
     startedAt:

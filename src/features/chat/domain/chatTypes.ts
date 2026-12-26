@@ -106,7 +106,16 @@ export interface ChatRequest {
   createdAt: number;
 }
 
+export interface ActiveCustomerProfile {
+  userName?: string;
+  gender?: string;
+  dob?: string;
+  birthTime?: string;
+  birthPlace?: string;
+}
+
 export interface ActiveChatSession {
+  customerProfile?: ActiveCustomerProfile;
   restoredTiming?: {
     endTime: string | number | null;
     elapsedSeconds: number;

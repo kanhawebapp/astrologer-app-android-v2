@@ -37,6 +37,7 @@ export const ChatScreen: React.FC = () => {
     ({ item }: { item: any }) => (
       <MessageBubble
         message={item}
+        customerProfile={vm.activeSession?.customerProfile}
         onReplyPress={vm.handleReplyPress}
         onImagePress={handleImagePress}
         previousRemedies={vm.previousRemedies}
@@ -47,6 +48,7 @@ export const ChatScreen: React.FC = () => {
       />
     ),
     [
+      vm.activeSession?.customerProfile,
       vm.handleReplyPress,
       handleImagePress,
       vm.previousRemedies,
@@ -79,6 +81,7 @@ export const ChatScreen: React.FC = () => {
       />
 
       <ChatHeader
+        customerName={vm.activeSession?.customerProfile?.userName}
         userName={vm.activeSession?.userName || 'Chat'}
         userProfilePic={vm.activeSession?.userProfilePic}
         onBackPress={vm.handleBack}

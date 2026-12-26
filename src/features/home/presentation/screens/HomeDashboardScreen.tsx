@@ -18,7 +18,7 @@ import { useHomeAnalytics } from '../hooks/useHomeAnalytics';
 import { useTheme } from '../../../../hooks/useTheme';
 import { useSelector } from 'react-redux';
 import { RootState, store } from '../../../../store';
-import { setActiveSession } from '../../../../store/slices/chatSlice';
+import { applyActiveChatDetails, setActiveSession } from '../../../../store/slices/chatSlice';
 import { getActiveChatByAstrologerId } from '../../../chat/data/chatRepository';
 import { useAccount } from '../../../account/presentation/hooks/useAccount';
 import useDoubleBackExit from '../../../../hooks/useDoubleBackExit';
@@ -72,20 +72,24 @@ export const HomeDashboardScreen: React.FC = () => {
       getActiveChatByAstrologerId(token, astrologerId)
         .then(session => {
           if (restoration.current !== check) return;
-          if (!check.focused) {
-            restoration.current = null;
-            return;
-          }
+          if (!check.focused) restoration.current = null;
           const { auth, chat } = store.getState();
           if (
             !session || auth.token !== token ||
-            auth.user?.id !== astrologerId || chat.activeSession
+            auth.user?.id !== astrologerId
           ) return;
+
+          // A socket session may have opened while the dashboard check was pending.
+          if (chat.activeSession) {
+            store.dispatch(applyActiveChatDetails(session));
+            return;
+          }
+          if (!check.focused || session.remainingTime <= 0) return;
 
           const cached = chat.chats.find(room => room.roomId === session.roomId);
           store.dispatch(setActiveSession({
             ...session,
-            userName: cached?.userName || session.userName,
+            userName: session.customerProfile?.userName || cached?.userName || session.userName,
             astrologerName: auth.user.name || session.astrologerName,
           }));
         })

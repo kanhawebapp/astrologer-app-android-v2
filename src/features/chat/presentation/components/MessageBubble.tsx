@@ -15,12 +15,13 @@ import { AppText } from '../../../../components/common/AppText';
 import { useTheme } from '../../../../hooks/useTheme';
 import { useSelector } from 'react-redux';
 import { RootState } from '../../../../store';
-import type { ChatMessage } from '../../domain/chatTypes';
+import type { ActiveCustomerProfile, ChatMessage } from '../../domain/chatTypes';
 import type { PreviousRemedy } from '../../../../services/api/previousRemedies/previousRemedies.types';
 import { PreviousRemedies } from './PreviousRemedies';
 
 interface MessageBubbleProps {
   message: ChatMessage;
+  customerProfile?: ActiveCustomerProfile;
   onReplyPress?: (message: ChatMessage) => void;
   onImagePress?: (imageUrl: string) => void;
   onMessageLongPress?: (message: ChatMessage) => void;
@@ -34,6 +35,7 @@ interface MessageBubbleProps {
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
   message,
+  customerProfile,
   onReplyPress,
   onImagePress,
   onMessageLongPress,
@@ -45,7 +47,16 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onRetryPreviousRemedies,
 }) => {
   const { theme } = useTheme();
-  const chatRequest = useSelector((state: RootState) => state.user.chatRequest);
+  const chatRequest = useSelector((state: RootState) => {
+    const request = state.user.chatRequest;
+    const session = state.chat.activeSession;
+    if (customerProfile && request && (
+      (request.sessionId && request.sessionId !== session?.sessionId) ||
+      (request.roomId && request.roomId !== session?.roomId) ||
+      (request.userId && request.userId !== session?.userId)
+    )) return undefined;
+    return request;
+  });
   // console.log('MessageBubble rendered with message:', chatRequest);
   // Animation values for messages
   const opacity = useRef(new Animated.Value(0)).current;
@@ -110,6 +121,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
      USER INFO CARD (NO BUBBLE, NO PRESSABLE)
   ===================================================== */
   if (message.type === 'USER_INFO') {
+    const name = customerProfile?.userName || chatRequest?.userName;
+    const gender = customerProfile?.gender || chatRequest?.gender;
+    const dob = customerProfile?.dob || chatRequest?.dateOfBirth;
+    const time = customerProfile?.birthTime || chatRequest?.timeOfBirth;
+    const place = customerProfile?.birthPlace || chatRequest?.location;
+    const occupation = chatRequest?.occupation;
+
     return (
       <Animated.View
         style={[
@@ -127,28 +145,24 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               borderColor: theme.colors.border,
             },
           ]}>
-          <AppText style={styles.userName}>
-            {chatRequest?.userName || 'User'}
-          </AppText>
-
-          <AppText style={styles.userSub}>
-            GENDER: {chatRequest?.gender || '-'}
-          </AppText>
-          <AppText style={styles.userSub}>
-            OCCUPATION: {chatRequest?.occupation || '-'}
-          </AppText>
-
-          <AppText style={styles.userSub}>
-            DOB: {formatDate(chatRequest?.dateOfBirth)}
-          </AppText>
-          <AppText style={styles.userSub}>
-            TOB:{' '}
-            {chatRequest?.timeOfBirth || '-'}
-          </AppText>
-
-          <AppText style={styles.userSub}>
-            📍 {chatRequest?.location || '-'}
-          </AppText>
+          {(!customerProfile || !!name) && (
+            <AppText style={styles.userName}>{name || 'User'}</AppText>
+          )}
+          {(!customerProfile || !!gender) && (
+            <AppText style={styles.userSub}>GENDER: {gender || '-'}</AppText>
+          )}
+          {(!customerProfile || !!occupation) && (
+            <AppText style={styles.userSub}>OCCUPATION: {occupation || '-'}</AppText>
+          )}
+          {(!customerProfile || !!dob) && (
+            <AppText style={styles.userSub}>DOB: {customerProfile?.dob || formatDate(dob)}</AppText>
+          )}
+          {(!customerProfile || !!time) && (
+            <AppText style={styles.userSub}>TOB: {time || '-'}</AppText>
+          )}
+          {(!customerProfile || !!place) && (
+            <AppText style={styles.userSub}>📍 {place || '-'}</AppText>
+          )}
         </View>
 
         {onUseAgainRemedy ? (
