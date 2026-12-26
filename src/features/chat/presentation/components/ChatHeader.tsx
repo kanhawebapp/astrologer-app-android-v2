@@ -229,33 +229,6 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
       ? theme.colors.warning
       : theme.colors.success;
 
-
-  const displayTime = React.useMemo(() => {
-    const parts = formattedTime.split(':');
-
-    // Already HH:MM:SS
-    if (parts.length === 3) {
-      return formattedTime;
-    }
-
-    // MM:SS -> HH:MM:SS
-    if (parts.length === 2) {
-      const minutes = parseInt(parts[0], 10);
-      const seconds = parseInt(parts[1], 10);
-
-      const hours = Math.floor(minutes / 60);
-      const remainingMinutes = minutes % 60;
-
-      return `${String(hours).padStart(2, '0')}:${String(
-        remainingMinutes,
-      ).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-    }
-
-    return formattedTime;
-  }, [formattedTime]);
-
-  // console.log("displayTime>>",displayTime)
-
   return (
     <View
       style={[
@@ -310,8 +283,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
                       color: timerColor,
                     },
                   ]}>
-                  {displayTime}
-                  {/* {formattedTime} */}
+                  {formattedTime ?? '00:00'}
                 </AppText>
               </View>
             ) : (

@@ -108,7 +108,7 @@ const GET_ACTIVE_CHAT_QUERY = `
       data {
         roomId sessionId userId astrologerId
         startTime endTime appliedOffer ratePerMin chatTime
-        totalSeconds elapsedSeconds remainingSeconds remainingMinutes isExpired
+        totalSeconds elapsedSeconds remainingSeconds isExpired
       }
     }
   }
@@ -124,7 +124,6 @@ interface ActiveChatData
   appliedOffer: unknown;
   ratePerMin: number;
   remainingSeconds: number;
-  remainingMinutes: number;
   isExpired: boolean;
 }
 
@@ -166,11 +165,7 @@ export const getActiveChatByAstrologerId = async (
 
   const {endTime, elapsedSeconds, totalSeconds, chatTime} = data;
   const now = Date.now();
-  const end = timestampMs(endTime);
-  const remainingTime = Math.min(
-    Math.floor(data.remainingSeconds),
-    Number.isFinite(end) ? Math.ceil((end - now) / 1000) : Infinity,
-  );
+  const remainingTime = Math.floor(data.remainingSeconds);
   if (remainingTime <= 0) return null;
 
   return {

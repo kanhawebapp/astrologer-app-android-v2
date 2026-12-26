@@ -71,24 +71,16 @@ export const useChatTimer = () => {
     }
   }, [activeSession, startTimer]);
 
+  const shouldRun = chatStatus === 'ACTIVE' && (activeSession?.remainingTime ?? 0) > 0;
+
   useEffect(() => {
-    console.log('[TIMER_DEBUG] timer effect fired | chatStatus:', chatStatus, '| sessionId:', activeSession?.sessionId, '| remainingTime:', activeSession?.remainingTime);
-    if (
-      chatStatus === 'ACTIVE' &&
-      activeSession &&
-      activeSession.remainingTime > 0
-    ) {
+    if (shouldRun) {
       startTimer();
     } else {
-      console.log('[TIMER_DEBUG] timer effect — NOT starting timer | chatStatus:', chatStatus, '| activeSession:', !!activeSession, '| remainingTime:', activeSession?.remainingTime);
       stopTimer();
     }
-
-    return () => {
-      console.log('[TIMER_DEBUG] timer effect cleanup (stopTimer) | chatStatus:', chatStatus, '| sessionId:', activeSession?.sessionId);
-      stopTimer();
-    };
-  }, [chatStatus, activeSession?.sessionId, startTimer, stopTimer]);
+    return stopTimer;
+  }, [shouldRun, activeSession?.sessionId, startTimer, stopTimer]);
 
   // AppState listener: account for time spent in background.
   useEffect(() => {
