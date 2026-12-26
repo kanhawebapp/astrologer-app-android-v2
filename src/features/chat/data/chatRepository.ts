@@ -1,5 +1,9 @@
 import {graphqlRequest} from '../../../services/graphqlClient';
-import {ActiveCustomerProfile, ActiveChatSession, ChatRoomUI} from '../domain/chatTypes';
+import {
+  ActiveCustomerProfile,
+  ActiveChatSession,
+  ChatRoomUI,
+} from '../domain/chatTypes';
 
 const GET_CHAT_HISTORY_QUERY = `
   query GetChatHistory($page: Int, $limit: Int) {
@@ -107,7 +111,7 @@ const GET_ACTIVE_CHAT_QUERY = `
       message
       data {
         roomId sessionId userId astrologerId intakeId
-        userName gender dob birthTime birthPlace latitude longitude
+        userName gender occupation dob birthTime birthPlace latitude longitude
         startTime endTime appliedOffer ratePerMin chatTime
         totalSeconds elapsedSeconds remainingSeconds remainingMinutes isExpired
       }
@@ -116,7 +120,8 @@ const GET_ACTIVE_CHAT_QUERY = `
 `;
 
 interface ActiveChatData
-  extends ActiveCustomerProfile, NonNullable<ActiveChatSession['restoredTiming']> {
+  extends ActiveCustomerProfile,
+    NonNullable<ActiveChatSession['restoredTiming']> {
   roomId: string;
   sessionId: string;
   userId: string;
@@ -148,7 +153,7 @@ export const getActiveChatByAstrologerId = async (
   }>({query: GET_ACTIVE_CHAT_QUERY, token});
   const result = response?.getActiveChatByAstrologerId;
   const data = result?.data;
-
+  console.log('data>>>>>>>', result?.data);
   if (
     result?.success !== true ||
     !data ||
@@ -166,7 +171,14 @@ export const getActiveChatByAstrologerId = async (
   const now = Date.now();
   const remainingTime = data.isExpired ? 0 : Math.floor(data.remainingSeconds);
   const customerProfile: ActiveCustomerProfile = {};
-  for (const key of ['userName', 'gender', 'dob', 'birthTime', 'birthPlace'] as const) {
+  for (const key of [
+    'userName',
+    'gender',
+    'occupation',
+    'dob',
+    'birthTime',
+    'birthPlace',
+  ] as const) {
     const value = data[key];
     if (typeof value === 'string' && value.trim()) {
       customerProfile[key] = value.trim();
@@ -178,7 +190,8 @@ export const getActiveChatByAstrologerId = async (
     sessionId: data.sessionId,
     userId: data.userId,
     userName: customerProfile.userName || 'User',
-    customerProfile: Object.keys(customerProfile).length ? customerProfile : undefined,
+    // An empty profile still marks a successful lookup for the customer card.
+    customerProfile,
     astrologerId,
     astrologerName: 'Astrologer',
     startedAt:

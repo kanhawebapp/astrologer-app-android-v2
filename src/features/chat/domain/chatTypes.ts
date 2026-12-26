@@ -109,6 +109,7 @@ export interface ChatRequest {
 export interface ActiveCustomerProfile {
   userName?: string;
   gender?: string;
+  occupation?: string;
   dob?: string;
   birthTime?: string;
   birthPlace?: string;

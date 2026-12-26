@@ -41,15 +41,20 @@ test('keeps only available profile fields and uses the existing countdown', asyn
     ...data,
     userName: ' Ada ',
     gender: ' ',
+    occupation: ' Teacher ',
     dob: null,
     birthTime: '12:30',
     birthPlace: 'Pune',
   });
   expect(session?.customerProfile).toEqual({
     userName: 'Ada',
+    occupation: 'Teacher',
     birthTime: '12:30',
     birthPlace: 'Pune',
   });
+  expect(graphqlRequest).toHaveBeenLastCalledWith(
+    expect.objectContaining({query: expect.stringMatching(/gender\s+occupation\s+dob/)}),
+  );
   const state = reducer(undefined, setActiveSession(session));
   expect(
     reducer(state, decrementSessionTime()).activeSession?.remainingTime,
@@ -57,18 +62,20 @@ test('keeps only available profile fields and uses the existing countdown', asyn
 });
 
 test('pending response preserves the name and only stops the matching session', async () => {
-  const session = (await read({...data, userName: 'Ada'}))!;
+  const session = (await read({...data, userName: 'Ada', occupation: 'Teacher'}))!;
   const state = reducer(undefined, setActiveSession(session));
   const expired = (await read({
     ...data,
     userName: ' ',
     gender: 'F',
+    occupation: '  ',
     isExpired: true,
   }))!;
   expect(
     reducer(state, applyActiveChatDetails({...expired, sessionId: 'other'})),
   ).toBe(state);
   const updated = reducer(state, applyActiveChatDetails(expired));
+  expect(updated.activeSession?.customerProfile?.occupation).toBeUndefined();
   expect(updated.activeSession).toMatchObject({
     userName: 'Ada',
     customerProfile: {userName: 'Ada', gender: 'F'},

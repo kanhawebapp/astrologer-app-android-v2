@@ -245,7 +245,11 @@ const chatSlice = createSlice({
 
       current.remainingTime = incoming.remainingTime;
       if (incoming.customerProfile) {
-        current.customerProfile = {...current.customerProfile, ...incoming.customerProfile};
+        current.customerProfile = {
+          ...current.customerProfile,
+          ...incoming.customerProfile,
+          occupation: incoming.customerProfile.occupation,
+        };
         if (incoming.customerProfile.userName) {
           current.userName = incoming.customerProfile.userName;
         }

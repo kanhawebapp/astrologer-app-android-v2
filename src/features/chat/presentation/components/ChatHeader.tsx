@@ -186,15 +186,16 @@
 //   },
 // });
 
-
 import React from 'react';
-import { View, StyleSheet, TouchableOpacity, Platform } from 'react-native';
+import {View, StyleSheet, TouchableOpacity, Platform} from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import { AppText } from '../../../../components/common/AppText';
-import { useTheme } from '../../../../hooks/useTheme';
+import {AppText} from '../../../../components/common/AppText';
+import {useTheme} from '../../../../hooks/useTheme';
+
+import type {ActiveCustomerProfile} from '../../domain/chatTypes';
 
 interface ChatHeaderProps {
-  customerName?: string;
+  customerProfile?: ActiveCustomerProfile;
   userName: string;
   userProfilePic?: string;
   onBackPress?: () => void;
@@ -211,7 +212,7 @@ interface ChatHeaderProps {
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
   userName: fallbackName,
-  customerName,
+  customerProfile,
   onCancelPress,
   showCancelButton = false,
   formattedTime = '00:00',
@@ -220,17 +221,16 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   progress = 100,
   isActive = false,
 }) => {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
 
-  const userName = customerName?.trim() || fallbackName;
-  const avatarLetter =
-    userName?.trim()?.charAt(0)?.toUpperCase() || '?';
+  const userName = customerProfile?.userName?.trim() || fallbackName;
+  const avatarLetter = userName?.trim()?.charAt(0)?.toUpperCase() || '?';
 
   const timerColor = isTimeCritical
     ? theme.colors.error
     : isTimeLow
-      ? theme.colors.warning
-      : theme.colors.success;
+    ? theme.colors.warning
+    : theme.colors.success;
 
   return (
     <View
@@ -242,7 +242,6 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           paddingTop: Platform.OS === 'ios' ? 52 : 14,
         },
       ]}>
-
       <View style={styles.headerRow}>
         <View
           style={[
@@ -273,11 +272,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           <View style={styles.secondRow}>
             {isActive ? (
               <View style={styles.timerContainer}>
-                <Icon
-                  name="schedule"
-                  size={16}
-                  color={timerColor}
-                />
+                <Icon name="schedule" size={16} color={timerColor} />
 
                 <AppText
                   style={[
@@ -303,22 +298,14 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
                     backgroundColor: theme.colors.error,
                   },
                 ]}>
-                <Icon
-                  name="call-end"
-                  color="#FFF"
-                  size={16}
-                />
+                <Icon name="call-end" color="#FFF" size={16} />
 
-                <AppText
-                  style={styles.endText}
-                  color="#FFF">
+                <AppText style={styles.endText} color="#FFF">
                   End Chat
                 </AppText>
               </TouchableOpacity>
             )}
           </View>
-
-
         </View>
       </View>
     </View>

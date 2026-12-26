@@ -126,7 +126,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     const dob = customerProfile?.dob || chatRequest?.dateOfBirth;
     const time = customerProfile?.birthTime || chatRequest?.timeOfBirth;
     const place = customerProfile?.birthPlace || chatRequest?.location;
-    const occupation = chatRequest?.occupation;
+    const occupation = customerProfile
+      ? customerProfile.occupation?.trim()
+      : chatRequest?.occupation;
 
     return (
       <Animated.View

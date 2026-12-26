@@ -81,7 +81,7 @@ export const ChatScreen: React.FC = () => {
       />
 
       <ChatHeader
-        customerName={vm.activeSession?.customerProfile?.userName}
+        customerProfile={vm.activeSession?.customerProfile}
         userName={vm.activeSession?.userName || 'Chat'}
         userProfilePic={vm.activeSession?.userProfilePic}
         onBackPress={vm.handleBack}
