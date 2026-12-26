@@ -107,6 +107,13 @@ export interface ChatRequest {
 }
 
 export interface ActiveChatSession {
+  restoredTiming?: {
+    endTime: string | number | null;
+    elapsedSeconds: number;
+    totalSeconds: number;
+    chatTime: number;
+  };
+  appliedOffer?: unknown;
   sessionId: string;
   roomId: string;
   userId: string;

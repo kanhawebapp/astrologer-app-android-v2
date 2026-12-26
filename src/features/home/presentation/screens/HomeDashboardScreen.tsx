@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -17,7 +17,9 @@ import { DashboardHeader } from '../components/DashboardHeader';
 import { useHomeAnalytics } from '../hooks/useHomeAnalytics';
 import { useTheme } from '../../../../hooks/useTheme';
 import { useSelector } from 'react-redux';
-import { RootState } from '../../../../store';
+import { RootState, store } from '../../../../store';
+import { setActiveSession } from '../../../../store/slices/chatSlice';
+import { getActiveChatByAstrologerId } from '../../../chat/data/chatRepository';
 import { useAccount } from '../../../account/presentation/hooks/useAccount';
 import useDoubleBackExit from '../../../../hooks/useDoubleBackExit';
 import { useFocusEffect } from '@react-navigation/native';
@@ -43,6 +45,60 @@ export const HomeDashboardScreen: React.FC = () => {
   useDoubleBackExit();
   const { analytics, loading, error, refreshing, refresh, dataType, setDataType } = useHomeAnalytics();
   const { profile, refreshDashboard } = useAccount();
+
+  const token = useSelector((state: RootState) => state.auth.token);
+  const astrologerId = user?.id;
+  const restoration = useRef<{
+    token: string;
+    astrologerId: string;
+    focused: boolean;
+  } | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!token || !astrologerId || store.getState().chat.activeSession) return;
+
+      // Reuse a pending check on refocus, but never replay a completed session.
+      const previous = restoration.current;
+      if (previous?.token === token && previous.astrologerId === astrologerId) {
+        previous.focused = true;
+        return () => {
+          previous.focused = false;
+        };
+      }
+
+      const check = { token, astrologerId, focused: true };
+      restoration.current = check;
+      getActiveChatByAstrologerId(token, astrologerId)
+        .then(session => {
+          if (restoration.current !== check) return;
+          if (!check.focused) {
+            restoration.current = null;
+            return;
+          }
+          const { auth, chat } = store.getState();
+          if (
+            !session || auth.token !== token ||
+            auth.user?.id !== astrologerId || chat.activeSession
+          ) return;
+
+          const cached = chat.chats.find(room => room.roomId === session.roomId);
+          store.dispatch(setActiveSession({
+            ...session,
+            userName: cached?.userName || session.userName,
+            astrologerName: auth.user.name || session.astrologerName,
+          }));
+        })
+        .catch(() => {
+          // A transient failure can be retried on the next focus.
+          if (restoration.current === check) restoration.current = null;
+        });
+
+      return () => {
+        check.focused = false;
+      };
+    }, [token, astrologerId]),
+  );
 
   const handleRefresh = useCallback(async () => {
     // console.log('🔥 Dashboard refresh');

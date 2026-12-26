@@ -1,5 +1,5 @@
-import { graphqlRequest } from '../../../services/graphqlClient';
-import { ChatRoomUI } from '../domain/chatTypes';
+import {graphqlRequest} from '../../../services/graphqlClient';
+import {ActiveChatSession, ChatRoomUI} from '../domain/chatTypes';
 
 const GET_CHAT_HISTORY_QUERY = `
   query GetChatHistory($page: Int, $limit: Int) {
@@ -36,7 +36,7 @@ interface ApiChatRoom {
   startedAt: string;
   endedAt: string | null;
   status: string;
-  user: { id: string; name: string; mobile: string } | null;
+  user: {id: string; name: string; mobile: string} | null;
   astrologer: {
     id: string;
     name: string;
@@ -44,7 +44,7 @@ interface ApiChatRoom {
     experience: number;
     price: number;
   } | null;
-  lastMessage: { message: string; sender: string; createdAt: string } | null;
+  lastMessage: {message: string; sender: string; createdAt: string} | null;
 }
 
 interface GetChatHistoryResponse {
@@ -86,7 +86,7 @@ export const getChatHistory = async (
   const response = await graphqlRequest<GetChatHistoryResponse>({
     // query: ' https://dhwaniastro.com/userAuth/graphql',
     query: GET_CHAT_HISTORY_QUERY,
-    variables: { page, limit },
+    variables: {page, limit},
     token,
   });
 
@@ -98,4 +98,95 @@ export const getChatHistory = async (
   return chats.map(mapChatRoomToUI);
 };
 
-export { mapChatRoomToUI };
+export {mapChatRoomToUI};
+
+const GET_ACTIVE_CHAT_QUERY = `
+  query GetActiveChatByAstrologerId {
+    getActiveChatByAstrologerId {
+      success
+      message
+      data {
+        roomId sessionId userId astrologerId
+        startTime endTime appliedOffer ratePerMin chatTime
+        totalSeconds elapsedSeconds remainingSeconds remainingMinutes isExpired
+      }
+    }
+  }
+`;
+
+interface ActiveChatData
+  extends NonNullable<ActiveChatSession['restoredTiming']> {
+  roomId: string;
+  sessionId: string;
+  userId: string;
+  astrologerId: string;
+  startTime: string | number;
+  appliedOffer: unknown;
+  ratePerMin: number;
+  remainingSeconds: number;
+  remainingMinutes: number;
+  isExpired: boolean;
+}
+
+const timestampMs = (value: string | number | null) => {
+  if (!value) return NaN;
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return Date.parse(String(value));
+  return numeric < 1e12 ? numeric * 1000 : numeric;
+};
+
+export const getActiveChatByAstrologerId = async (
+  token: string,
+  astrologerId: string,
+): Promise<ActiveChatSession | null> => {
+  const response = await graphqlRequest<{
+    getActiveChatByAstrologerId: {
+      success: boolean;
+      message: string;
+      data: ActiveChatData | null;
+    } | null;
+  }>({query: GET_ACTIVE_CHAT_QUERY, token});
+  const result = response.getActiveChatByAstrologerId;
+  const data = result?.data;
+
+  console.log('Data>.>>>>>>>', result);
+
+  if (
+    result?.success !== true ||
+    !data ||
+    data.isExpired !== false ||
+    data.astrologerId !== astrologerId ||
+    ![data.roomId, data.sessionId, data.userId].every(
+      id => typeof id === 'string' && id.trim().length > 0,
+    ) ||
+    !Number.isFinite(data.remainingSeconds) ||
+    data.remainingSeconds <= 0
+  )
+    return null;
+
+  const {endTime, elapsedSeconds, totalSeconds, chatTime} = data;
+  const now = Date.now();
+  const end = timestampMs(endTime);
+  const remainingTime = Math.min(
+    Math.floor(data.remainingSeconds),
+    Number.isFinite(end) ? Math.ceil((end - now) / 1000) : Infinity,
+  );
+  if (remainingTime <= 0) return null;
+
+  return {
+    roomId: data.roomId,
+    sessionId: data.sessionId,
+    userId: data.userId,
+    userName: 'User',
+    astrologerId,
+    astrologerName: 'Astrologer',
+    startedAt:
+      timestampMs(data.startTime) || now - (elapsedSeconds || 0) * 1000,
+    maximumTime:
+      totalSeconds > 0 ? totalSeconds / 60 : chatTime || remainingTime / 60,
+    pricePerMinute: data.ratePerMin,
+    appliedOffer: data.appliedOffer,
+    restoredTiming: {endTime, elapsedSeconds, totalSeconds, chatTime},
+    remainingTime,
+  };
+};

@@ -148,8 +148,10 @@ export const useChatViewModel = () => {
     }
   }, [activeSession, dispatch]);
 
-  // Join room on mount/room change
+  // Restored rooms are joined by useMissedMessageRecovery on focus.
+  const restoredRoomId = activeSession?.restoredTiming ? activeSession.roomId : null;
   useEffect(() => {
+    if (restoredRoomId === effectiveRoomId) return;
     if (!effectiveRoomId || hasJoinedRoomRef.current) {
       if (!effectiveRoomId) {
         console.warn(
@@ -165,7 +167,7 @@ export const useChatViewModel = () => {
     socketManager.waitUntilConnected().then(() => {
       socketManager.emit('join_room', { room_id: effectiveRoomId });
     });
-  }, [effectiveRoomId]);
+  }, [effectiveRoomId, restoredRoomId]);
 
   const pendingScrollToLatestRef = useRef(false);
 
