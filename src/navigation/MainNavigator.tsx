@@ -16,6 +16,9 @@ import { FloatingChatBubble } from '../components/common/FloatingChatBubble';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSelector } from 'react-redux';
 import { RootState } from '../store';
+import {
+  getRecoveredCallRoute,
+} from '../services/recovery/activeSessionRecovery';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
 
@@ -163,6 +166,12 @@ export const MainNavigator: React.FC = () => {
   const hasNavigatedRef = useRef(false);
   const authUser = useSelector((state: RootState) => state.auth.user);
   const currentAstrologerId = authUser?.id;
+  const recoveredCallId = useSelector((state: RootState) =>
+    state.call.syncedSession?.recovered ? state.call.syncedSession.sessionId : null,
+  );
+
+  const hasRoute = (...names: string[]) =>
+    (navigation.getState()?.routes ?? []).some(route => names.includes(route.name));
 
 
   useEffect(() => {
@@ -176,6 +185,10 @@ export const MainNavigator: React.FC = () => {
       !hasNavigatedRef.current
     ) {
       hasNavigatedRef.current = true;
+      // Splash may already have placed the recovered chat on the stack.
+      if (activeSession.restoredTiming && hasRoute('ChatScreen', 'CallScreen')) {
+        return;
+      }
 
       navigation.navigate('ChatScreen', {
         roomId: activeSession.roomId,
@@ -187,6 +200,18 @@ export const MainNavigator: React.FC = () => {
       hasNavigatedRef.current = false;
     }
   }, [activeSession, chatStatus, currentAstrologerId, navigation]);
+
+  const openedCallRef = useRef<string | null>(null);
+  useEffect(() => {
+    const route = getRecoveredCallRoute();
+    if (!recoveredCallId || !route || openedCallRef.current === recoveredCallId) {
+      return;
+    }
+    openedCallRef.current = recoveredCallId;
+    if (!hasRoute('CallScreen', 'IncomingCallFullscreen')) {
+      navigation.navigate('CallScreen', route.params);
+    }
+  }, [recoveredCallId, navigation]);
 
   const screenOptions = useCallback(
     () => ({

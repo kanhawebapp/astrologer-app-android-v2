@@ -5,6 +5,7 @@ import {
   createSelector,
 } from '@reduxjs/toolkit';
 import { getChatHistory } from '../../features/chat/data/chatRepository';
+import { createSessionDeadline } from '../../utils/sessionDeadline';
 import {
   ChatRoomUI,
   ChatStatus,
@@ -244,6 +245,11 @@ const chatSlice = createSlice({
       ) return;
 
       current.remainingTime = incoming.remainingTime;
+      current.endAt =
+        incoming.endAt ?? createSessionDeadline(incoming.remainingTime);
+      if (incoming.intakeId) {
+        current.intakeId = incoming.intakeId;
+      }
       if (incoming.customerProfile) {
         current.customerProfile = {
           ...current.customerProfile,
@@ -253,6 +259,11 @@ const chatSlice = createSlice({
         if (incoming.customerProfile.userName) {
           current.userName = incoming.customerProfile.userName;
         }
+      }
+    },
+    setSessionDeadline: (state, action: PayloadAction<number>) => {
+      if (state.activeSession) {
+        state.activeSession.endAt = action.payload;
       }
     },
     updateSessionTime: (state, action: PayloadAction<number>) => {
@@ -499,6 +510,7 @@ export const {
   clearChatRequests,
   applyActiveChatDetails,
   setActiveSession,
+  setSessionDeadline,
   updateSessionTime,
   decrementSessionTime,
   endChatSession,

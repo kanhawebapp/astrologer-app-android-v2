@@ -401,7 +401,7 @@ export const IncomingCallFullScreen = forwardRef<IncomingCallFullScreenRef>((pro
 
     const currentRoomId = roomIdRef.current;
 
-    if (!currentRoomId || acceptingRef.current || rejectingRef.current) {
+    if (!currentRoomId || acceptingRef.current || rejectingRef.current || store.getState().call.syncedSession?.recovered) {
       console.log(
         `${DEBUG_PREFIX} Accept validation failed - roomId:`,
         !!currentRoomId,

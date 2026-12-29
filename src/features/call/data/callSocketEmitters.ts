@@ -1,7 +1,7 @@
 import { useSelector } from 'react-redux';
 import { socketManager } from '../../../services/socket/socketManager';
 import { CallSocketEvents } from '../domain/callEvents';
-import { RootState } from '../../../store';
+import { RootState, store } from '../../../store';
 
 export class CallSocketEmitters {
   async joinCall(roomId: string): Promise<void> {
@@ -46,6 +46,12 @@ export class CallSocketEmitters {
     astroId: string,
     callTime: number,
   ): Promise<void> {
+
+    const active = store.getState().call;
+    if (active.syncedSession?.recovered && active.roomId === roomId) {
+      console.warn('[CallSocketEmitters] Ignoring accept for a recovered call');
+      return;
+    }
 
     const callTimeInSeconds = callTime * 60;
 

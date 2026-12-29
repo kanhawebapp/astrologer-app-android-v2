@@ -115,13 +115,96 @@ export interface ActiveCustomerProfile {
   birthPlace?: string;
 }
 
+export type ActiveSessionType = 'CHAT' | 'CALL';
+
+/** Fields shared by both variants of `getActiveChatByAstrologerId.data`. */
+interface ActiveSessionApiBase {
+  roomId: string | null;
+  sessionId: string | null;
+  userId: string | null;
+  astrologerId: string | null;
+  intakeId: string | null;
+  userName: string | null;
+  dob: string | null;
+  birthTime: string | null;
+  gender: string | null;
+  occupation: string | null;
+  birthPlace: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  startTime: string | number | null;
+  endTime: string | number | null;
+  appliedOffer: string | null;
+  ratePerMin: number | null;
+  totalSeconds: number | null;
+  elapsedSeconds: number | null;
+  remainingSeconds: number | null;
+  remainingMinutes: number | null;
+  isExpired: boolean | null;
+}
+
+export interface ActiveChatApiData extends ActiveSessionApiBase {
+  type: 'CHAT';
+  callId: null;
+  callTime: null;
+  chatTime: number | null;
+}
+
+export interface ActiveCallApiData extends ActiveSessionApiBase {
+  type: 'CALL';
+  callId: string | null;
+  chatTime: null;
+  callTime: number | null;
+}
+
+export type ActiveSessionApiData = ActiveChatApiData | ActiveCallApiData;
+
+export interface GetActiveChatByAstrologerIdResponse {
+  getActiveChatByAstrologerId: {
+    success: boolean | null;
+    message: string | null;
+    data: ActiveSessionApiData | null;
+  } | null;
+}
+
+/** Validated CALL session. `remainingTime <= 0` means it has expired. */
+export interface ActiveCallSession {
+  type: 'CALL';
+  callId: string;
+  roomId: string;
+  sessionId: string;
+  userId: string;
+  astrologerId: string;
+  userName: string;
+  intakeId: string | null;
+  callTime: number | null;
+  ratePerMin: number | null;
+  elapsedSeconds: number;
+  startedAt: number;
+  isExpired: boolean;
+  remainingTime: number;
+  endAt: number;
+}
+
+export interface RecoveredChatSession extends ActiveChatSession {
+  type: 'CHAT';
+  isExpired: boolean;
+  endAt: number;
+}
+
+export type ActiveSession = RecoveredChatSession | ActiveCallSession;
+
 export interface ActiveChatSession {
+  type?: 'CHAT';
+  intakeId?: string | null;
+  /** Absolute local deadline (ms) for the countdown. */
+  endAt?: number;
   customerProfile?: ActiveCustomerProfile;
   restoredTiming?: {
     endTime: string | number | null;
-    elapsedSeconds: number;
-    totalSeconds: number;
-    chatTime: number;
+    elapsedSeconds: number | null;
+    totalSeconds: number | null;
+    chatTime: number | null;
   };
   appliedOffer?: unknown;
   sessionId: string;

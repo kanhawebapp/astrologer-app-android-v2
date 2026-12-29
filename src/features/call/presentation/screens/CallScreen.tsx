@@ -31,6 +31,10 @@ import { RootStackParamList } from '../../../../navigation/types';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ringtoneManager } from '../../../../services/call/ringtoneManager';
 import { stopCallAudio } from '../../../../services/call/call.service';
+import {
+  isCallRecoveryError,
+  retryCallRecovery,
+} from '../../data/callRecovery';
 
 type CallScreenRouteProp = RouteProp<RootStackParamList, 'CallScreen'>;
 type CallScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'CallScreen'>;
@@ -53,7 +57,7 @@ export const CallScreen: React.FC = () => {
 
   // console.log(`${DEBUG_PREFIX} mounted`, { roomId, callerName });
 
-  const { callState, callDuration, callTime, isMuted, isSpeakerOn, error } = useSelector(
+  const { callState, callDuration, callTime, isMuted, isSpeakerOn, error, syncedSession } = useSelector(
     (state: RootState) => state.call,
   );
 
@@ -103,7 +107,8 @@ export const CallScreen: React.FC = () => {
   }, []);
 
   const syncCallTimersFromWallClock = useCallback(() => {
-    if (callScreenStartMs == null) {
+    // Once synced with the server, the shared session timer owns the countdown.
+    if (callScreenStartMs == null || store.getState().call.syncedSession) {
       return;
     }
     const elapsedSeconds = Math.max(
@@ -221,6 +226,9 @@ export const CallScreen: React.FC = () => {
 
   const showConnecting = callState === 'connecting' || callState === 'ringing';
   const isConnected = callState === 'connected';
+  const canRetry = !!syncedSession && callState === 'connecting' && isCallRecoveryError(error);
+  const isRecovering =
+    canRetry || (!!syncedSession?.recovered && callState === 'connecting');
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -246,11 +254,15 @@ export const CallScreen: React.FC = () => {
 
         <View style={[styles.statusBadge, { backgroundColor: theme.colors.surfaceSecondary }]}>
           <Text style={[styles.statusText, { color: theme.colors.textSecondary }]}>
-            {showConnecting ? 'Connecting...' : 'Connected'}
+            {isRecovering
+              ? canRetry ? 'Not connected' : 'Reconnecting...'
+              : syncedSession?.recovered && callState === 'ended'
+                ? 'Call ended'
+                : showConnecting ? 'Connecting...' : 'Connected'}
           </Text>
         </View>
 
-        {isConnected && (
+        {(isConnected || isRecovering) && (
           <View style={[styles.timerContainer, { backgroundColor: theme.colors.surface }]}>
             <Text style={[styles.timerText, { color: theme.colors.primary }]}>
               {formatDuration(callDuration)}
@@ -267,6 +279,18 @@ export const CallScreen: React.FC = () => {
           <Text style={[styles.errorText, { color: theme.colors.error }]}>
             {error}
           </Text>
+        )}
+
+        {canRetry && (
+          <TouchableOpacity
+            style={[styles.retryButton, { backgroundColor: theme.colors.primary }]}
+            onPress={() => {
+              retryCallRecovery();
+            }}>
+            <Text style={[styles.statusText, { color: theme.colors.white }]}>
+              Retry
+            </Text>
+          </TouchableOpacity>
         )}
       </View>
 
@@ -378,6 +402,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginTop: 4,
+  },
+  retryButton: {
+    marginTop: 16,
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+    borderRadius: 20,
   },
   errorText: {
     marginTop: 12,

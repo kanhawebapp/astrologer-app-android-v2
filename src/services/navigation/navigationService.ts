@@ -74,6 +74,9 @@ export const navigateWhenReady = (
   name: keyof RootStackParamList,
   params?: any,
 ): void => {
+  if (name === 'CallScreen' && getRootRouteNames().includes('CallScreen')) {
+    return;
+  }
   const dedupeKey = getDedupeKey(name, params);
   if (dedupeKey) {
     if (dedupeKey === lastDedupeKey) {
@@ -119,8 +122,14 @@ export const resetNavigationDedupe = (): void => {
   pendingNavigation = null;
 };
 
+export const getRootRouteNames = (): string[] =>
+  navigationRef.isReady()
+    ? (navigationRef.getRootState()?.routes ?? []).map(route => route.name)
+    : [];
+
 export const navigationService = {
   navigationRef,
+  getRootRouteNames,
   markNavigationReady,
   navigateWhenReady,
   waitUntilReady,

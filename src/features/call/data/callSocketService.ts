@@ -5,7 +5,8 @@ import { setupEventHandlers, removeEventHandlers } from './callEventHandlers';
 class CallSocketService {
   private static instance: CallSocketService;
   private isListenerSetup: boolean = false;
-  private settingUp: boolean = false;
+  private setupPromise: Promise<void> | null = null;
+  private globalCallbacks: any = null;
   private currentSocket: import('../../../services/socket/socketClient').Socket | null = null;
 
   private constructor() {}
@@ -26,6 +27,7 @@ class CallSocketService {
   }
 
   setCallbacks(callbacks: any): void {
+    this.globalCallbacks = callbacks;
     callCallbackManager.setCallbacks(callbacks);
   }
 
@@ -33,11 +35,17 @@ class CallSocketService {
     callCallbackManager.clearCallbacks();
   }
 
-  async setupListeners(): Promise<void> {
-    if (this.settingUp) {
-      return;
+  setupListeners(): Promise<void> {
+    // Concurrent callers share one setup so listeners are never bound twice.
+    if (!this.setupPromise) {
+      this.setupPromise = this.bindListeners().finally(() => {
+        this.setupPromise = null;
+      });
     }
+    return this.setupPromise;
+  }
 
+  private async bindListeners(): Promise<void> {
     const socket = await socketClient.getSocket();
 
     // Reconnect replaces the Socket.IO instance.
@@ -45,6 +53,9 @@ class CallSocketService {
     if (this.currentSocket !== socket) {
       if (this.isListenerSetup) {
         await this.removeListeners();
+        if (this.globalCallbacks) {
+          callCallbackManager.setCallbacks(this.globalCallbacks);
+        }
       }
       this.currentSocket = socket;
       this.isListenerSetup = false;
@@ -54,16 +65,8 @@ class CallSocketService {
       return;
     }
 
-    this.settingUp = true;
-
-    try {
-      await setupEventHandlers();
-      this.isListenerSetup = true;
-    } catch (error) {
-      throw error;
-    } finally {
-      this.settingUp = false;
-    }
+    await setupEventHandlers();
+    this.isListenerSetup = true;
   }
 
   async removeListeners(): Promise<void> {

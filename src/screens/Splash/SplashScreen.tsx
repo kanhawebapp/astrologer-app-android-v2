@@ -11,6 +11,10 @@ import { PageIndicator } from './components/PageIndicator';
 import { STORAGE_KEYS } from '../../utils/constants';
 import { store } from '../../store';
 import type { RootNavigationProp } from '../../navigation/types';
+import {
+  getActiveSessionRoute,
+  waitForStartupRecovery,
+} from '../../services/recovery/activeSessionRecovery';
 
 const TOTAL_PAGES = 2;
 
@@ -68,8 +72,10 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ navigation }) => {
         const preservedRoutes = callActive
           ? state.routes.filter(route => route.name !== 'Splash')
           : [];
+        const sessionRoute =
+          preservedRoutes.length === 0 ? getActiveSessionRoute() : null;
         navigation.reset({
-          index: preservedRoutes.length,
+          index: sessionRoute ? 1 : preservedRoutes.length,
           routes: [
             { name: 'MainTabs' },
             ...preservedRoutes.map(route => ({
@@ -77,6 +83,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ navigation }) => {
               name: route.name,
               params: route.params,
             })),
+            ...(sessionRoute ? [sessionRoute] : []),
           ],
         });
         return;
@@ -87,9 +94,25 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ navigation }) => {
     [navigation],
   );
 
-  const handleNavigateToAuth = useCallback(() => {
+  const leavingRef = useRef(false);
+  const handleNavigateToAuth = useCallback(async () => {
+    if (leavingRef.current) {
+      return;
+    }
+    if (!isAuthenticatedRef.current) {
+      navigateAwayFromSplash('AuthStack');
+      return;
+    }
+    leavingRef.current = true;
+    try {
+      await waitForStartupRecovery();
+    } catch {
+      // MainNavigator still opens a session that is recovered later.
+    } finally {
+      leavingRef.current = false;
+    }
     navigateAwayFromSplash(
-      isAuthenticatedRef.current ? 'MainTabs' : 'AuthStack',
+      store.getState().auth.isAuthenticated ? 'MainTabs' : 'AuthStack',
     );
   }, [navigateAwayFromSplash]);
 
@@ -111,9 +134,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ navigation }) => {
   }, [restore]);
 
   const handleGetStarted = () => {
-    navigateAwayFromSplash(
-      isAuthenticatedRef.current ? 'MainTabs' : 'AuthStack',
-    );
+    handleNavigateToAuth();
   };
 
   return (

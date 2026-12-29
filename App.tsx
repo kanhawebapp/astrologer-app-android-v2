@@ -10,6 +10,7 @@ import { ToastProvider } from './src/hooks/useToast';
 import { useChatSimulation } from './src/hooks/useChatSimulation';
 import { useGlobalChatSocket } from './src/hooks/useGlobalChatSocket';
 import { useGlobalCallSocket } from './src/hooks/useGlobalCallSocket';
+import { useActiveSessionRecovery } from './src/hooks/useActiveSessionRecovery';
 import { useNotificationClickRouter } from './src/hooks/useNotificationClickRouter';
 import { useCallKeepIntegration } from './src/hooks/useCallKeepIntegration';
 import { useInAppUpdates } from './src/hooks/useInAppUpdates';
@@ -21,6 +22,7 @@ const AppContent: React.FC = () => {
   useChatSimulation();
   useGlobalChatSocket();
   useGlobalCallSocket();
+  useActiveSessionRecovery();
   useNotificationClickRouter();
   useCallKeepIntegration();
   useInAppUpdates();

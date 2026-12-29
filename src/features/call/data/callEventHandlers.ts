@@ -19,8 +19,25 @@ import {
   stopCallAudio,
 } from '../../../services/call/call.service';
 import {navigationService} from '../../../services/navigation/navigationService';
+import {
+  answerRecoveryOffer,
+  handleRecoveryCandidate,
+  isRenegotiating,
+} from './callRenegotiation';
 
 const DEBUG_PREFIX = '[CallEventHandler]';
+
+export const handleCallTimeout = (data: any): void => {
+  const recovered = !!store.getState().call.syncedSession;
+  store.dispatch(setCallState('ended'));
+  store.dispatch(setError('Call timed out'));
+  ringtoneManager.stopRingtone();
+  stopCallAudio();
+  if (recovered) {
+    webrtcService.cleanup('call_timeout');
+  }
+  callCallbackManager.invokeCallbacks('onCallTimeout', data);
+};
 
 export const setupEventHandlers = async (): Promise<void> => {
   // console.log(`${DEBUG_PREFIX} >>> SETUP EVENT HANDLERS CALLED <<<`);
@@ -287,6 +304,11 @@ export const setupEventHandlers = async (): Promise<void> => {
       return;
     }
 
+    if (isRenegotiating(roomId)) {
+      await answerRecoveryOffer(offer);
+      return;
+    }
+
     try {
       // console.log(`${DEBUG_PREFIX} Processing offer for room:`, roomId);
       webrtcService.setNegotiation(true);
@@ -385,6 +407,10 @@ export const setupEventHandlers = async (): Promise<void> => {
     }
 
     try {
+      if (isRenegotiating(roomId)) {
+        await handleRecoveryCandidate(candidate);
+        return;
+      }
       // console.log(`${DEBUG_PREFIX} Adding ICE candidate`);
       await webrtcService.addIceCandidate(candidate);
       // console.log(`${DEBUG_PREFIX} ✅ ICE candidate added`);
@@ -492,11 +518,7 @@ socket.on(CallSocketEvents.CALL_ENDED_BY_USER, (data: any) => {
     //   `${DEBUG_PREFIX} 📥 EVENT: "${CallSocketEvents.CALL_TIMEOUT}" [CALL END TRIGGER: call_timeout]`,
     //   data,
     // );
-    store.dispatch(setCallState('ended'));
-    store.dispatch(setError('Call timed out'));
-    ringtoneManager.stopRingtone();
-    stopCallAudio();
-    callCallbackManager.invokeCallbacks('onCallTimeout', data);
+    handleCallTimeout(data);
   });
 
   socket.on(CallSocketEvents.CALL_CANCEL_BY_USER, (data: any) => {

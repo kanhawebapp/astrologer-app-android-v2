@@ -6,7 +6,19 @@ export interface Participant {
   avatar?: string;
 }
 
+/** Identity and deadline confirmed by getActiveChatByAstrologerId. */
+export interface SyncedCallSession {
+   sessionId: string;
+   userId: string;
+   astrologerId: string;
+   startedAt: number;
+   endAt: number;
+   /** True when this process restored the call instead of accepting it. */
+   recovered: boolean;
+}
+
 export interface CallStateData {
+   syncedSession?: SyncedCallSession | null;
    callState: CallState;
    roomId: string | null;
    callId: string | null;

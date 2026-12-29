@@ -10,15 +10,14 @@ import {Platform} from 'react-native';
 
 const DEBUG_PREFIX = '[WebRTCService]';
 
-
 const ICE_SERVERS = [
   {
-    urls: 'stun:162.214.102.56:3478',
+    urls: 'stun:161.248.37.244:3478',
   },
   {
-    urls: 'turn:162.214.102.56:3478?transport=udp',
-    username: 'turnuser',
-    credential: 'Shiva@2025#',
+    urls: 'turn:161.248.37.244:3478?transport=udp',
+    username: 'dhwaniastro',
+    credential: '123456',
   },
 ];
 
@@ -106,6 +105,7 @@ class WebRTCService {
   createPeerConnection(
     onIceCandidate?: (candidate: any) => void,
     onRemoteTrack?: (event: any) => void,
+    onStateChange?: () => void,
   ): RTCPeerConnection {
     if (this.pc && !this.isPcClosed()) {
       // console.log(`${DEBUG_PREFIX} Reusing existing peer connection`);
@@ -195,6 +195,9 @@ class WebRTCService {
       //     this.pc === pc
       //   })`,
       // );
+      if (this.pc === pc) {
+        onStateChange?.();
+      }
     };
 
     (pc as any).oniceconnectionstatechange = () => {
@@ -207,6 +210,9 @@ class WebRTCService {
       //     this.pc === pc
       //   })`,
       // );
+      if (this.pc === pc) {
+        onStateChange?.();
+      }
     };
 
     return pc;
@@ -319,6 +325,58 @@ class WebRTCService {
     }
 
     this.queuedIceCandidates = [];
+  }
+
+  hasLivePeerConnection(): boolean {
+    return !!this.pc && !this.isPcClosed();
+  }
+
+  isMediaConnected(): boolean {
+    const status = this.getConnectionStatus();
+    if (!status) {
+      return false;
+    }
+    const {connectionState, iceConnectionState} = status;
+    if (
+      ['failed', 'closed', 'disconnected'].includes(connectionState) ||
+      ['failed', 'closed', 'disconnected'].includes(iceConnectionState)
+    ) {
+      return false;
+    }
+    return (
+      connectionState === 'connected' ||
+      iceConnectionState === 'connected' ||
+      iceConnectionState === 'completed'
+    );
+  }
+
+  /** Drops a stale peer connection but keeps the microphone and queued ICE. */
+  releasePeerConnection(): void {
+    const pc = this.pc as any;
+    this.pc = null;
+    this.remoteStream = null;
+    if (!pc) {
+      return;
+    }
+    pc.onicecandidate = null;
+    pc.ontrack = null;
+    pc.onconnectionstatechange = null;
+    pc.oniceconnectionstatechange = null;
+    try {
+      pc.close();
+    } catch (e) {
+      // Already closed.
+    }
+  }
+
+  queueIceCandidate(candidate: any): void {
+    this.queuedIceCandidates.push(candidate);
+  }
+
+  takeQueuedIceCandidates(): any[] {
+    const queued = this.queuedIceCandidates;
+    this.queuedIceCandidates = [];
+    return queued;
   }
 
   isRemoteDescriptionReady(): boolean {
@@ -477,6 +535,24 @@ class WebRTCService {
   }
 
   private _speakerOn = false;
+
+  /** Reapplies the mute and speaker choices held in the call store. */
+  restoreAudioSettings(muted: boolean, speakerOn: boolean): void {
+    this.localStream?.getAudioTracks().forEach(track => {
+      track.enabled = !muted;
+    });
+    this.remoteStream?.getAudioTracks().forEach(track => {
+      track.enabled = true;
+    });
+    this._speakerOn = speakerOn;
+    if (Platform.OS === 'android' && speakerOn) {
+      try {
+        InCallManager.setForceSpeakerphoneOn(true);
+      } catch (e) {
+        this._speakerOn = false;
+      }
+    }
+  }
 
   /**
    * Returns true if the handsfree / speaker route is active.

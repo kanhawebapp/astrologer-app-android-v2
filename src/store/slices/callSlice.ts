@@ -1,5 +1,19 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import type { CallStateData, CallState, Participant } from '../../features/call/domain/callTypes';
+import type { CallStateData, CallState, Participant, SyncedCallSession } from '../../features/call/domain/callTypes';
+import type { ActiveCallSession } from '../../features/chat/domain/chatTypes';
+import { getRemainingSeconds } from '../../utils/sessionDeadline';
+
+const toSyncedSession = (
+  session: ActiveCallSession,
+  recovered: boolean,
+): SyncedCallSession => ({
+  sessionId: session.sessionId,
+  userId: session.userId,
+  astrologerId: session.astrologerId,
+  startedAt: session.startedAt,
+  endAt: session.endAt,
+  recovered,
+});
 
 const initialState: CallStateData = {
    callState: 'idle',
@@ -12,6 +26,7 @@ const initialState: CallStateData = {
    isSpeakerOn: false,
    callDuration: 0,
    error: null,
+   syncedSession: null,
 };
 
 const callSlice = createSlice({
@@ -21,8 +36,38 @@ const callSlice = createSlice({
     setCallState: (state, action: PayloadAction<CallState>) => {
       state.callState = action.payload;
     },
+    restoreActiveCall: (_, action: PayloadAction<ActiveCallSession>): CallStateData => {
+      const session = action.payload;
+      return {
+        ...initialState,
+        callState: 'connecting',
+        roomId: session.roomId,
+        callId: session.callId,
+        callerId: session.userId,
+        participant: { id: session.userId, name: session.userName },
+        callTime: getRemainingSeconds(session.endAt),
+        callDuration: session.elapsedSeconds,
+        syncedSession: toSyncedSession(session, true),
+      };
+    },
+    syncActiveCall: (state, action: PayloadAction<ActiveCallSession>) => {
+      const session = action.payload;
+      if (state.roomId !== session.roomId) {
+        return;
+      }
+      const recovered = state.syncedSession?.recovered ?? false;
+      state.callId = session.callId;
+      state.callerId = state.callerId || session.userId;
+      state.callTime = getRemainingSeconds(session.endAt);
+      if (recovered || state.callState === 'connected') {
+        state.callDuration = session.elapsedSeconds;
+      }
+      state.syncedSession = toSyncedSession(session, recovered);
+    },
     setRoomId: (state, action: PayloadAction<string | null>) => {
       state.roomId = action.payload;
+      // Only an incoming call sets its room this way; drop any earlier sync.
+      state.syncedSession = null;
     },
     setCallId: (state, action: PayloadAction<string | null>) => {
       state.callId = action.payload;
@@ -68,6 +113,8 @@ setCallDuration: (state, action: PayloadAction<number>) => {
 });
 
 export const {
+   restoreActiveCall,
+   syncActiveCall,
    setCallState,
    setRoomId,
    setCallId,

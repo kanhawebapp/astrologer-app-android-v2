@@ -1,8 +1,14 @@
 import {graphqlRequest} from '../../../services/graphqlClient';
+import {createSessionDeadline} from '../../../utils/sessionDeadline';
 import {
+  ActiveCallSession,
   ActiveCustomerProfile,
   ActiveChatSession,
+  ActiveSession,
+  ActiveSessionApiData,
+  ActiveSessionType,
   ChatRoomUI,
+  GetActiveChatByAstrologerIdResponse,
 } from '../domain/chatTypes';
 
 const GET_CHAT_HISTORY_QUERY = `
@@ -110,28 +116,14 @@ const GET_ACTIVE_CHAT_QUERY = `
       success
       message
       data {
-        roomId sessionId userId astrologerId intakeId
+        type roomId callId sessionId userId astrologerId intakeId
         userName gender occupation dob birthTime birthPlace latitude longitude
-        startTime endTime appliedOffer ratePerMin chatTime
+        startTime endTime appliedOffer ratePerMin chatTime callTime
         totalSeconds elapsedSeconds remainingSeconds remainingMinutes isExpired
       }
     }
   }
 `;
-
-interface ActiveChatData
-  extends ActiveCustomerProfile,
-    NonNullable<ActiveChatSession['restoredTiming']> {
-  roomId: string;
-  sessionId: string;
-  userId: string;
-  astrologerId: string;
-  startTime: string | number;
-  appliedOffer: unknown;
-  ratePerMin: number;
-  remainingSeconds: number;
-  isExpired: boolean;
-}
 
 const timestampMs = (value: string | number | null) => {
   if (!value) return NaN;
@@ -140,36 +132,59 @@ const timestampMs = (value: string | number | null) => {
   return numeric < 1e12 ? numeric * 1000 : numeric;
 };
 
-export const getActiveChatByAstrologerId = async (
+const isId = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
+const finiteOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+export const classifyActiveSession = (
+  data: Partial<ActiveSessionApiData> | null | undefined,
+): ActiveSessionType | null => {
+  if (!data) return null;
+  if (data.type === 'CHAT' || data.type === 'CALL') return data.type;
+  // Payloads from before `type` existed were always chats.
+  if (data.type == null && !data.callId) return 'CHAT';
+  return null;
+};
+
+export const getActiveSessionByAstrologerId = async (
   token: string,
   astrologerId: string,
-): Promise<ActiveChatSession | null> => {
-  const response = await graphqlRequest<{
-    getActiveChatByAstrologerId: {
-      success: boolean;
-      message: string;
-      data: ActiveChatData | null;
-    } | null;
-  }>({query: GET_ACTIVE_CHAT_QUERY, token});
+): Promise<ActiveSession | null> => {
+  const response = await graphqlRequest<GetActiveChatByAstrologerIdResponse>({
+    query: GET_ACTIVE_CHAT_QUERY,
+    token,
+  });
   const result = response?.getActiveChatByAstrologerId;
   const data = result?.data;
-  console.log('data>>>>>>>', result?.data);
+  console.log('data>>>>>>>', result);
+  const type = classifyActiveSession(data);
   if (
     result?.success !== true ||
     !data ||
+    !type ||
     typeof data.isExpired !== 'boolean' ||
     data.astrologerId !== astrologerId ||
-    ![data.roomId, data.sessionId, data.userId].every(
-      id => typeof id === 'string' && id.trim().length > 0,
-    ) ||
-    (!data.isExpired &&
-      (!Number.isFinite(data.remainingSeconds) || data.remainingSeconds < 0))
+    !isId(data.roomId) ||
+    !isId(data.sessionId) ||
+    !isId(data.userId)
   )
     return null;
 
-  const {endTime, elapsedSeconds, totalSeconds, chatTime} = data;
+  const remainingSeconds = finiteOrNull(data.remainingSeconds);
+  if (!data.isExpired && (remainingSeconds === null || remainingSeconds < 0))
+    return null;
+
+  const {roomId, sessionId, userId, endTime, elapsedSeconds, totalSeconds} =
+    data;
   const now = Date.now();
-  const remainingTime = data.isExpired ? 0 : Math.floor(data.remainingSeconds);
+  const remainingTime = data.isExpired
+    ? 0
+    : Math.floor(remainingSeconds as number);
+  const endAt = createSessionDeadline(remainingTime, now);
+  const isExpired = data.isExpired || remainingTime <= 0;
+  const intakeId = isId(data.intakeId) ? data.intakeId : null;
   const customerProfile: ActiveCustomerProfile = {};
   for (const key of [
     'userName',
@@ -185,10 +200,42 @@ export const getActiveChatByAstrologerId = async (
     }
   }
 
+  if (type === 'CALL') {
+    const callId = data.callId;
+    if (!isId(callId)) return null;
+    const elapsed = Math.max(0, Math.floor(finiteOrNull(elapsedSeconds) ?? 0));
+    const call: ActiveCallSession = {
+      type: 'CALL',
+      callId,
+      roomId,
+      sessionId,
+      userId,
+      astrologerId,
+      userName: customerProfile.userName || 'User',
+      intakeId,
+      callTime: finiteOrNull(data.callTime),
+      ratePerMin: finiteOrNull(data.ratePerMin),
+      elapsedSeconds: elapsed,
+      // Derived from elapsedSeconds so clock skew cannot shift the duration.
+      startedAt:
+        finiteOrNull(elapsedSeconds) !== null ||
+        !Number.isFinite(timestampMs(data.startTime))
+          ? now - elapsed * 1000
+          : timestampMs(data.startTime),
+      isExpired,
+      remainingTime,
+      endAt,
+    };
+    return call;
+  }
+
+  const {chatTime} = data;
   return {
-    roomId: data.roomId,
-    sessionId: data.sessionId,
-    userId: data.userId,
+    type: 'CHAT',
+    roomId,
+    sessionId,
+    userId,
+    intakeId,
     userName: customerProfile.userName || 'User',
     // An empty profile still marks a successful lookup for the customer card.
     customerProfile,
@@ -197,10 +244,22 @@ export const getActiveChatByAstrologerId = async (
     startedAt:
       timestampMs(data.startTime) || now - (elapsedSeconds || 0) * 1000,
     maximumTime:
-      totalSeconds > 0 ? totalSeconds / 60 : chatTime || remainingTime / 60,
-    pricePerMinute: data.ratePerMin,
+      totalSeconds && totalSeconds > 0
+        ? totalSeconds / 60
+        : chatTime || remainingTime / 60,
+    pricePerMinute: finiteOrNull(data.ratePerMin) ?? 0,
     appliedOffer: data.appliedOffer,
     restoredTiming: {endTime, elapsedSeconds, totalSeconds, chatTime},
     remainingTime,
+    endAt,
+    isExpired,
   };
+};
+
+export const getActiveChatByAstrologerId = async (
+  token: string,
+  astrologerId: string,
+): Promise<ActiveChatSession | null> => {
+  const session = await getActiveSessionByAstrologerId(token, astrologerId);
+  return session?.type === 'CHAT' ? session : null;
 };

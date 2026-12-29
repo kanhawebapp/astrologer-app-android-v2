@@ -325,6 +325,15 @@ try {
       return;
     }
 
+    const activeCall = store.getState().call;
+    if (
+      activeCall.syncedSession &&
+      (activeCall.callState === 'connecting' ||
+        activeCall.callState === 'connected')
+    ) {
+      return;
+    }
+
     ringtoneManager.stopRingtone();
 
     store.dispatch(setRoomId(roomId));
