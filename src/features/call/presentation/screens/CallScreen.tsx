@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, {useEffect, useRef, useCallback} from 'react';
 import {
   View,
   Text,
@@ -7,12 +7,12 @@ import {
   AppState,
   AppStateStatus,
 } from 'react-native';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import {useNavigation, useRoute, RouteProp} from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import { useSelector, useDispatch } from 'react-redux';
-import { RTCView } from 'react-native-webrtc';
+import {useSelector, useDispatch} from 'react-redux';
+import {RTCView} from 'react-native-webrtc';
 import InCallManager from 'react-native-incall-manager';
-import { RootState, AppDispatch, store } from '../../../../store';
+import {RootState, AppDispatch, store} from '../../../../store';
 import {
   setCallState,
   toggleMute,
@@ -23,21 +23,21 @@ import {
   toggleSpeaker,
   setSpeakerOn,
 } from '../../../../store/slices/callSlice';
-import { webrtcService } from '../../../../services/call/webrtc.service';
-import { callSocketEmitters } from '../../data/callSocketEmitters';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '../../../../hooks/useTheme';
-import { RootStackParamList } from '../../../../navigation/types';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ringtoneManager } from '../../../../services/call/ringtoneManager';
-import { stopCallAudio } from '../../../../services/call/call.service';
-import {
-  isCallRecoveryError,
-  retryCallRecovery,
-} from '../../data/callRecovery';
+import {webrtcService} from '../../../../services/call/webrtc.service';
+import {callSocketEmitters} from '../../data/callSocketEmitters';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useTheme} from '../../../../hooks/useTheme';
+import {RootStackParamList} from '../../../../navigation/types';
+import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
+import {ringtoneManager} from '../../../../services/call/ringtoneManager';
+import {stopCallAudio} from '../../../../services/call/call.service';
+import {isCallRecoveryError, retryCallRecovery} from '../../data/callRecovery';
 
 type CallScreenRouteProp = RouteProp<RootStackParamList, 'CallScreen'>;
-type CallScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'CallScreen'>;
+type CallScreenNavigationProp = NativeStackNavigationProp<
+  RootStackParamList,
+  'CallScreen'
+>;
 
 const DEBUG_PREFIX = '[CallScreen]';
 
@@ -49,24 +49,32 @@ let callScreenInitialRemainingSec: number | null = null;
 export const CallScreen: React.FC = () => {
   const navigation = useNavigation<CallScreenNavigationProp>();
   const route = useRoute<CallScreenRouteProp>();
-  const { roomId, callerName } = route.params;
+  const {roomId, callerName} = route.params;
   const dispatch = useDispatch<AppDispatch>();
   const [speakerOn, setSpeakerOnState] = React.useState(false);
-  const { theme } = useTheme();
+  const {theme} = useTheme();
   const insets = useSafeAreaInsets();
 
   // console.log(`${DEBUG_PREFIX} mounted`, { roomId, callerName });
 
-  const { callState, callDuration, callTime, isMuted, isSpeakerOn, error, syncedSession } = useSelector(
-    (state: RootState) => state.call,
-  );
+  const {
+    callState,
+    callDuration,
+    callTime,
+    isMuted,
+    isSpeakerOn,
+    error,
+    syncedSession,
+  } = useSelector((state: RootState) => state.call);
 
-// console.log('TIMER UI >>>', {
-//   callTime,
-//   callDuration,
-//   minutes: Math.floor(callTime / 60),
-//   seconds: callTime % 60,
-// });
+  // console.log('callState>>>>>', callState);
+
+  // console.log('TIMER UI >>>', {
+  //   callTime,
+  //   callDuration,
+  //   minutes: Math.floor(callTime / 60),
+  //   seconds: callTime % 60,
+  // });
 
   const formatRemainingTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -116,9 +124,14 @@ export const CallScreen: React.FC = () => {
       Math.floor((Date.now() - callScreenStartMs) / 1000),
     );
     dispatch(setCallDuration(elapsedSeconds));
-    if (callScreenInitialRemainingSec != null && callScreenInitialRemainingSec > 0) {
+    if (
+      callScreenInitialRemainingSec != null &&
+      callScreenInitialRemainingSec > 0
+    ) {
       dispatch(
-        setCallTime(Math.max(0, callScreenInitialRemainingSec - elapsedSeconds)),
+        setCallTime(
+          Math.max(0, callScreenInitialRemainingSec - elapsedSeconds),
+        ),
       );
     }
   }, [dispatch]);
@@ -153,7 +166,10 @@ export const CallScreen: React.FC = () => {
       }
     };
 
-    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    const subscription = AppState.addEventListener(
+      'change',
+      handleAppStateChange,
+    );
     return () => subscription.remove();
   }, [syncCallTimersFromWallClock]);
 
@@ -167,7 +183,9 @@ export const CallScreen: React.FC = () => {
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    return `${mins.toString().padStart(2, '0')}:${secs
+      .toString()
+      .padStart(2, '0')}`;
   };
 
   const handleToggleMute = useCallback(async () => {
@@ -226,12 +244,14 @@ export const CallScreen: React.FC = () => {
 
   const showConnecting = callState === 'connecting' || callState === 'ringing';
   const isConnected = callState === 'connected';
-  const canRetry = !!syncedSession && callState === 'connecting' && isCallRecoveryError(error);
+  const canRetry =
+    !!syncedSession && callState === 'connecting' && isCallRecoveryError(error);
   const isRecovering =
     canRetry || (!!syncedSession?.recovered && callState === 'connecting');
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+    <View
+      style={[styles.container, {backgroundColor: theme.colors.background}]}>
       {/* Hidden RTCView for audio playback */}
       <RTCView
         streamURL={webrtcService.getRemoteStream()?.toURL()}
@@ -240,35 +260,54 @@ export const CallScreen: React.FC = () => {
       />
 
       <View style={styles.content}>
-        <Text style={[styles.title, { color: theme.colors.text }]}>Voice Call</Text>
+        <Text style={[styles.title, {color: theme.colors.text}]}>
+          Voice Call
+        </Text>
 
-        <View style={[styles.avatarContainer, { backgroundColor: theme.colors.primaryLight }]}>
-          <Text style={[styles.avatarText, { color: theme.colors.primary }]}>
+        <View
+          style={[
+            styles.avatarContainer,
+            {backgroundColor: theme.colors.primaryLight},
+          ]}>
+          <Text style={[styles.avatarText, {color: theme.colors.primary}]}>
             {callerName ? callerName.charAt(0).toUpperCase() : '?'}
           </Text>
         </View>
 
-        <Text style={[styles.callerName, { color: theme.colors.textPrimary }]}>
+        <Text style={[styles.callerName, {color: theme.colors.textPrimary}]}>
           {callerName || 'Unknown'}
         </Text>
 
-        <View style={[styles.statusBadge, { backgroundColor: theme.colors.surfaceSecondary }]}>
-          <Text style={[styles.statusText, { color: theme.colors.textSecondary }]}>
+        <View
+          style={[
+            styles.statusBadge,
+            {backgroundColor: theme.colors.surfaceSecondary},
+          ]}>
+          <Text
+            style={[styles.statusText, {color: theme.colors.textSecondary}]}>
             {isRecovering
-              ? canRetry ? 'Not connected' : 'Reconnecting...'
+              ? canRetry
+                ? 'Not connected'
+                : 'Reconnecting...'
               : syncedSession?.recovered && callState === 'ended'
-                ? 'Call ended'
-                : showConnecting ? 'Connecting...' : 'Connected'}
+              ? 'Call ended'
+              : showConnecting
+              ? 'Connecting...'
+              : 'Connected'}
           </Text>
         </View>
 
         {(isConnected || isRecovering) && (
-          <View style={[styles.timerContainer, { backgroundColor: theme.colors.surface }]}>
-            <Text style={[styles.timerText, { color: theme.colors.primary }]}>
+          <View
+            style={[
+              styles.timerContainer,
+              {backgroundColor: theme.colors.surface},
+            ]}>
+            <Text style={[styles.timerText, {color: theme.colors.primary}]}>
               {formatDuration(callDuration)}
             </Text>
             {callTime > 0 && (
-              <Text style={[styles.countdownText, { color: theme.colors.error }]}>
+              <Text style={[styles.countdownText, {color: theme.colors.error}]}>
                 {formatRemainingTime(callTime)} remaining
               </Text>
             )}
@@ -276,31 +315,40 @@ export const CallScreen: React.FC = () => {
         )}
 
         {error && (
-          <Text style={[styles.errorText, { color: theme.colors.error }]}>
+          <Text style={[styles.errorText, {color: theme.colors.error}]}>
             {error}
           </Text>
         )}
 
         {canRetry && (
           <TouchableOpacity
-            style={[styles.retryButton, { backgroundColor: theme.colors.primary }]}
+            style={[
+              styles.retryButton,
+              {backgroundColor: theme.colors.primary},
+            ]}
             onPress={() => {
               retryCallRecovery();
             }}>
-            <Text style={[styles.statusText, { color: theme.colors.white }]}>
+            <Text style={[styles.statusText, {color: theme.colors.white}]}>
               Retry
             </Text>
           </TouchableOpacity>
         )}
       </View>
 
-      <View style={[styles.controls, { paddingBottom: 40 + insets.bottom }]}>
+      <View style={[styles.controls, {paddingBottom: 40 + insets.bottom}]}>
         <View style={styles.middleControls}>
           {/* Speaker / Handsfree */}
           <TouchableOpacity
-            style={[styles.controlButton, styles.speakerButton, {
-              backgroundColor: speakerOn ? theme.colors.primary : theme.colors.surface,
-            }]}
+            style={[
+              styles.controlButton,
+              styles.speakerButton,
+              {
+                backgroundColor: speakerOn
+                  ? theme.colors.primary
+                  : theme.colors.surface,
+              },
+            ]}
             onPress={handleToggleSpeaker}>
             <Icon
               name={speakerOn ? 'volume-up' : 'volume-off'}
@@ -314,9 +362,15 @@ export const CallScreen: React.FC = () => {
 
           {/* Low Voice / Mic */}
           <TouchableOpacity
-            style={[styles.controlButton, styles.muteButton, {
-              backgroundColor: isMuted ? theme.colors.primary : theme.colors.surface,
-            }]}
+            style={[
+              styles.controlButton,
+              styles.muteButton,
+              {
+                backgroundColor: isMuted
+                  ? theme.colors.primary
+                  : theme.colors.surface,
+              },
+            ]}
             onPress={handleToggleMute}>
             <Icon
               name={isMuted ? 'mic-off' : 'mic'}
@@ -330,7 +384,11 @@ export const CallScreen: React.FC = () => {
         </View>
 
         <TouchableOpacity
-          style={[styles.controlButton, styles.endButton, { backgroundColor: theme.colors.error }]}
+          style={[
+            styles.controlButton,
+            styles.endButton,
+            {backgroundColor: theme.colors.error},
+          ]}
           onPress={handleEndCall}>
           <Icon name="call-end" size={32} color={theme.colors.white} />
           {/* <Text style={[styles.controlLabel, { color: theme.colors.white }]}>End</Text> */}
@@ -430,7 +488,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     elevation: 4,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
+    shadowOffset: {width: 0, height: 2},
     shadowOpacity: 0.25,
     shadowRadius: 4,
   },

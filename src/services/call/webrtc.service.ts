@@ -9,32 +9,99 @@ import InCallManager from 'react-native-incall-manager';
 import {Platform} from 'react-native';
 
 const DEBUG_PREFIX = '[WebRTCService]';
+const TURN_HOST = '161.248.37.244';
+const TURN_PORT = 3478;
+
+// Retain existing staging credentials / configuration. For production,
+// provision time-limited TURN credentials through your authenticated API.
+const TURN_USERNAME = 'dhwaniastro';
+const TURN_CREDENTIAL = '123456';
 
 const ICE_SERVERS = [
+  {urls: `stun:${TURN_HOST}:${TURN_PORT}`},
   {
-    urls: 'stun:161.248.37.244:3478',
-  },
-  {
-    urls: 'turn:161.248.37.244:3478?transport=udp',
-    username: 'dhwaniastro',
-    credential: '123456',
+    urls: [
+      `turn:${TURN_HOST}:${TURN_PORT}?transport=udp`,
+      `turn:${TURN_HOST}:${TURN_PORT}?transport=tcp`,
+    ],
+    username: TURN_USERNAME,
+    credential: TURN_CREDENTIAL,
   },
 ];
 
 export const iceConfig: any = {
   iceServers: ICE_SERVERS,
-  iceCandidatePoolSize: 10,
+  // Avoid pre-allocating large numbers of candidates on every fresh peer.
+  iceCandidatePoolSize: 0,
 };
+
+type Description = {type: string; sdp: string};
+type PeerCallbacks = {
+  onIceCandidate?: (candidate: any, negotiationId?: string) => void;
+  onRemoteTrack?: (event: any) => void;
+  onStateChange?: () => void;
+};
+type IncomingOfferOptions = PeerCallbacks & {negotiationId?: string};
+type AnswerResult = {answer: Description; negotiationId?: string};
+
+type QueuedCandidate = {
+  candidate: any;
+  negotiationId?: string;
+};
+
+const MAX_QUEUED_CANDIDATES = 128;
+const MAX_RETIRED_IDS = 32;
+
+function candidateUfrag(candidate: any): string | undefined {
+  return (
+    candidate?.usernameFragment ||
+    candidate?.candidate?.match(/(?:^|\s)ufrag\s+(\S+)/)?.[1]
+  );
+}
+
+function matchesUfrag(candidate: any, sdp?: string): boolean {
+  const ufrag = candidateUfrag(candidate);
+  if (!ufrag || !sdp) {
+    return true; // Some older ICE implementations do not expose ufrag.
+  }
+  const remoteUfrags = Array.from(
+    sdp.matchAll(/^a=ice-ufrag:([^\r\n]+)/gm),
+    match => match[1].trim(),
+  );
+  return remoteUfrags.length === 0 || remoteUfrags.includes(ufrag);
+}
+
+function isLiveAudio(stream: MediaStream | null): boolean {
+  return !!stream?.getAudioTracks().some(track => track.readyState === 'live');
+}
 
 class WebRTCService {
   private pc: RTCPeerConnection | null = null;
   private localStream: MediaStream | null = null;
   private remoteStream: MediaStream | null = null;
-  private queuedIceCandidates: any[] = [];
-  private pendingIceCandidateResolvers: ((value: void) => void)[] = [];
-  private negotiationInProgress = false;
-  private pendingCleanupAfterNegotiation = false;
+  private queuedIceCandidates: QueuedCandidate[] = [];
   private pendingLocalStreamPromise: Promise<MediaStream> | null = null;
+
+  private negotiationInProgress = false;
+  private offerInProgressGeneration: number | null = null;
+  private pendingCleanup: {
+    peer: RTCPeerConnection | null;
+    generation: number;
+  } | null = null;
+
+  private generation = 0;
+  private micGeneration = 0;
+  private currentNegotiationId: string | undefined;
+  private retiredNegotiationIds = new Set<string>();
+  private callbacks: PeerCallbacks = {};
+  private attachedTracks = new Set<string>();
+
+  private activeOffer: {
+    id: string | undefined;
+    sdp: string;
+    promise: Promise<AnswerResult>;
+  } | null = null;
+
   private audioConstraints: any = {
     audio: {
       echoCancellation: true,
@@ -43,292 +110,502 @@ class WebRTCService {
     },
   };
 
-  async getLocalStream(): Promise<MediaStream> {
-    // Reuse an existing live stream instead of calling getUserMedia again. On
-    // a cold launch the accept flow (handleAccept) and the socket OFFER
-    // handler can both request the mic concurrently; two overlapping
-    // getUserMedia calls in react-native-webrtc can fail the second request,
-    // which breaks the offer/answer path and makes the server end the call
-    // ("User ended the call") because no answer is ever sent.
-    if (this.localStream) {
-      const tracks = this.localStream.getTracks();
-      if (tracks.some(track => track.readyState === 'live')) {
-        // console.log(
-        //   `${DEBUG_PREFIX} Reusing existing local stream (${tracks.length} tracks)`,
-        // );
-        return this.localStream;
-      }
-      // console.log(
-      //   `${DEBUG_PREFIX} Existing local stream has no live tracks - requesting a new one`,
-      // );
-    }
+  private _speakerOn = false;
+  private muted = false;
 
-    // Serialize concurrent getUserMedia requests so a second caller waits for
-    // the first instead of triggering a second (conflicting) mic capture.
+  async getLocalStream(): Promise<MediaStream> {
+    if (isLiveAudio(this.localStream)) {
+      console.log(DEBUG_PREFIX, 'Reusing microphone');
+      return this.localStream!;
+    }
     if (this.pendingLocalStreamPromise) {
-      // console.log(
-      //   `${DEBUG_PREFIX} getUserMedia already in progress - awaiting shared promise`,
-      // );
       return this.pendingLocalStreamPromise;
     }
 
-    this.pendingLocalStreamPromise = (async () => {
-      // console.log(`${DEBUG_PREFIX} Getting local audio stream...`);
+    const micGeneration = this.micGeneration;
+    const promise = (async () => {
       const stream = await mediaDevices.getUserMedia(this.audioConstraints);
-      // console.log(
-      //   `${DEBUG_PREFIX} Local stream obtained, tracks:`,
-      //   stream.getTracks().length,
-      // );
+
+      // A getUserMedia promise may resolve after final hangup.
+      if (micGeneration !== this.micGeneration) {
+        stream.getTracks().forEach(track => track.stop());
+        throw new Error('Microphone request belongs to an ended call');
+      }
+
+      this.localStream?.getTracks().forEach(track => track.stop());
       this.localStream = stream;
+      stream.getAudioTracks().forEach(track => {
+        track.enabled = !this.muted;
+      });
+
+      if (this.pc && !this.isPcClosed(this.pc)) {
+        this.attachLocalTracks(this.pc);
+      }
       return stream;
     })();
 
+    this.pendingLocalStreamPromise = promise;
     try {
-      return await this.pendingLocalStreamPromise;
-    } catch (error) {
-      // console.log(`${DEBUG_PREFIX} Failed to get local stream:`, error);
-      throw error;
+      return await promise;
     } finally {
-      this.pendingLocalStreamPromise = null;
+      if (this.pendingLocalStreamPromise === promise) {
+        this.pendingLocalStreamPromise = null;
+      }
     }
   }
 
-  private isPcClosed(): boolean {
-    if (!this.pc) {
-      return true;
-    }
-    const state = (this.pc as any).connectionState;
-    const signaling = (this.pc as any).signalingState;
-    return state === 'closed' || signaling === 'closed';
+  private isPcClosed(peer: RTCPeerConnection | null = this.pc): boolean {
+    return (
+      !peer ||
+      (peer as any).connectionState === 'closed' ||
+      (peer as any).signalingState === 'closed'
+    );
   }
 
+  private isCurrent(peer: RTCPeerConnection, generation: number): boolean {
+    return (
+      this.pc === peer &&
+      this.generation === generation &&
+      !this.isPcClosed(peer)
+    );
+  }
+
+  private assertCurrent(peer: RTCPeerConnection, generation: number): void {
+    if (!this.isCurrent(peer, generation)) {
+      throw new Error('WebRTC negotiation superseded by a newer offer');
+    }
+  }
+
+  private attachLocalTracks(peer: RTCPeerConnection): void {
+    if (!this.localStream || this.isPcClosed(peer)) {
+      return;
+    }
+    this.localStream.getAudioTracks().forEach(track => {
+      if (track.readyState !== 'live' || this.attachedTracks.has(track.id)) {
+        return;
+      }
+      peer.addTrack(track, this.localStream!);
+      this.attachedTracks.add(track.id);
+    });
+  }
+
+  private retireNegotiation(id: string | undefined): void {
+    if (!id) {
+      return;
+    }
+    this.retiredNegotiationIds.add(id);
+    if (this.retiredNegotiationIds.size > MAX_RETIRED_IDS) {
+      const oldest = this.retiredNegotiationIds.values().next().value;
+      if (oldest) {
+        this.retiredNegotiationIds.delete(oldest);
+      }
+    }
+  }
+
+  private closePeerOnly(): void {
+    const peer = this.pc as any;
+    this.pc = null;
+    this.remoteStream = null;
+    this.attachedTracks.clear();
+    if (!peer) {
+      return;
+    }
+    peer.onicecandidate = null;
+    peer.ontrack = null;
+    peer.onconnectionstatechange = null;
+    peer.oniceconnectionstatechange = null;
+    peer.onicegatheringstatechange = null;
+    peer.onsignalingstatechange = null;
+    try {
+      peer.close();
+    } catch (error) {
+      console.warn(DEBUG_PREFIX, 'Peer close failed', error);
+    }
+  }
+
+  // Legacy interface retained. For incoming offers/rejoins, use
+  // acceptIncomingOffer() below instead of reusing a previous peer.
   createPeerConnection(
     onIceCandidate?: (candidate: any) => void,
     onRemoteTrack?: (event: any) => void,
     onStateChange?: () => void,
+    forceNew = false,
   ): RTCPeerConnection {
-    if (this.pc && !this.isPcClosed()) {
-      // console.log(`${DEBUG_PREFIX} Reusing existing peer connection`);
+    this.callbacks = {onIceCandidate, onRemoteTrack, onStateChange};
+
+    if (
+      this.pc &&
+      !forceNew &&
+      !this.isPcClosed(this.pc) &&
+      (this.pc as any).connectionState !== 'failed' &&
+      (this.pc as any).iceConnectionState !== 'failed'
+    ) {
       return this.pc;
     }
 
     if (this.pc) {
-      // The stored pc is already closed (e.g. a deferred cleanup closed it)
-      // but was not nulled. Drop it so a fresh connection is created instead
-      // of reusing a dead one.
-      // console.log(
-      //   `${DEBUG_PREFIX} Existing peer connection is closed - discarding and recreating`,
-      // );
-      this.pc = null;
+      this.releasePeerConnection();
+    }
+    return this.createFreshPeer(this.generation);
+  }
+
+  private createFreshPeer(generation: number): RTCPeerConnection {
+    const peer = new RTCPeerConnection(iceConfig);
+    this.pc = peer;
+    this.attachedTracks.clear();
+
+    try {
+      this.attachLocalTracks(peer);
+
+      (peer as any).onicecandidate = (event: any) => {
+        if (!this.isCurrent(peer, generation) || !event.candidate) {
+          return;
+        }
+        const candidate =
+          typeof event.candidate.toJSON === 'function'
+            ? event.candidate.toJSON()
+            : event.candidate;
+
+        console.log(DEBUG_PREFIX, 'LOCAL ICE', {
+          negotiationId: this.currentNegotiationId,
+          type: candidate.type,
+        });
+        this.callbacks.onIceCandidate?.(candidate, this.currentNegotiationId);
+      };
+
+      (peer as any).ontrack = (event: any) => {
+        if (
+          !this.isCurrent(peer, generation) ||
+          event.track?.kind !== 'audio'
+        ) {
+          return;
+        }
+        // Native WebRTC can deliver a track without a stream.
+        const stream = event.streams?.[0] || new MediaStream([event.track]);
+        this.remoteStream = stream;
+        stream.getAudioTracks().forEach(track => {
+          track.enabled = true;
+        });
+        console.log(
+          DEBUG_PREFIX,
+          'REMOTE AUDIO TRACK',
+          this.currentNegotiationId,
+        );
+        this.callbacks.onRemoteTrack?.({
+          ...event,
+          track: event.track,
+          streams: [stream],
+        });
+      };
+
+      (peer as any).onconnectionstatechange = () => {
+        if (!this.isCurrent(peer, generation)) {
+          return;
+        }
+        console.log(DEBUG_PREFIX, 'PEER STATE', {
+          negotiationId: this.currentNegotiationId,
+          state: peer.connectionState,
+        });
+        this.callbacks.onStateChange?.();
+      };
+
+      (peer as any).oniceconnectionstatechange = () => {
+        if (!this.isCurrent(peer, generation)) {
+          return;
+        }
+        console.log(DEBUG_PREFIX, 'ICE STATE', {
+          negotiationId: this.currentNegotiationId,
+          state: peer.iceConnectionState,
+        });
+        this.callbacks.onStateChange?.();
+      };
+      (peer as any).onicegatheringstatechange = () => {
+        if (this.isCurrent(peer, generation)) {
+          console.log(DEBUG_PREFIX, 'ICE GATHERING', peer.iceGatheringState);
+        }
+      };
+      (peer as any).onsignalingstatechange = () => {
+        if (this.isCurrent(peer, generation)) {
+          console.log(DEBUG_PREFIX, 'SIGNALING', (peer as any).signalingState);
+        }
+      };
+
+      return peer;
+    } catch (error) {
+      if (this.pc === peer) {
+        this.closePeerOnly();
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Call this from the socket "offer" listener on both the FIRST offer and
+   * every genuine rejoin offer. It intentionally replaces the old native
+   * peer for a new SDP / negotiationId, while retaining the microphone.
+   * Repeated copies of a single offer share the same answer promise.
+   */
+  acceptIncomingOffer(
+    offer: Description,
+    options: IncomingOfferOptions = {},
+  ): Promise<AnswerResult> {
+    if (offer?.type !== 'offer' || !offer.sdp) {
+      return Promise.reject(new Error('Missing or invalid SDP offer'));
     }
 
-    // console.log(`${DEBUG_PREFIX} Creating new RTCPeerConnection`);
-    const pc = new RTCPeerConnection(iceConfig);
-    this.pc = pc;
+    const id = options.negotiationId;
+    const existing = this.activeOffer;
+    if (existing && existing.id === id && existing.sdp === offer.sdp) {
+      // Update callbacks if the screen/socket reattached.
+      this.callbacks = options;
+      return existing.promise;
+    }
+    if (id && existing?.id === id && existing.sdp !== offer.sdp) {
+      return Promise.reject(new Error('Different offers reused negotiationId'));
+    }
+    if (id && this.retiredNegotiationIds.has(id)) {
+      return Promise.reject(new Error('Stale offer negotiationId'));
+    }
 
-    // NOTE: every handler below closes over the local `pc` (NOT `this.pc`).
-    // cleanup() closes the connection and nulls this.pc; react-native-webrtc
-    // then fires connectionstatechange -> 'closed' / iceconnectionstatechange
-    // -> 'closed' asynchronously. Reading this.pc inside those callbacks at
-    // fire time crashed with "Cannot read property 'connectionState' of null".
-    if (this.localStream) {
-      this.localStream.getTracks().forEach(track => {
-        // console.log(`${DEBUG_PREFIX} Adding track:`, track.kind);
-        pc.addTrack(track, this.localStream!);
+    if (this.currentNegotiationId !== id) {
+      this.retireNegotiation(this.currentNegotiationId);
+    }
+    this.generation += 1;
+    const generation = this.generation;
+    this.pendingCleanup = null; // Old-peer cleanup must not affect new peer.
+    this.activeOffer = null;
+    this.closePeerOnly();
+    this.currentNegotiationId = id;
+    this.offerInProgressGeneration = generation;
+    this.callbacks = options;
+    // Remove old tagged candidates, retain compatible pre-offer candidates.
+    this.queuedIceCandidates = this.queuedIceCandidates.filter(entry =>
+      entry.negotiationId
+        ? !this.retiredNegotiationIds.has(entry.negotiationId)
+        : matchesUfrag(entry.candidate, offer.sdp),
+    );
+
+    console.log(DEBUG_PREFIX, 'NEW OFFER', {negotiationId: id, generation});
+
+    const promise = (async (): Promise<AnswerResult> => {
+      await this.getLocalStream();
+      if (this.generation !== generation) {
+        throw new Error('Offer superseded before creating peer');
+      }
+
+      const peer = this.createFreshPeer(generation);
+      await peer.setRemoteDescription(new RTCSessionDescription(offer as any));
+      this.assertCurrent(peer, generation);
+
+      await this.processQueuedIceCandidates();
+      this.assertCurrent(peer, generation);
+
+      const answer = await peer.createAnswer();
+      this.assertCurrent(peer, generation);
+      await peer.setLocalDescription(answer);
+      this.assertCurrent(peer, generation);
+
+      const localDescription = (peer as any).localDescription || answer;
+      console.log(DEBUG_PREFIX, 'ANSWER READY', {negotiationId: id});
+      return {
+        answer: {type: localDescription.type, sdp: localDescription.sdp},
+        negotiationId: id,
+      };
+    })()
+      .catch(error => {
+        // A failed old negotiation must never close a newer peer.
+        if (this.generation === generation) {
+          this.activeOffer = null;
+          this.closePeerOnly();
+        }
+        console.warn(DEBUG_PREFIX, 'OFFER FAILED', {negotiationId: id, error});
+        throw error;
+      })
+      .finally(() => {
+        if (this.offerInProgressGeneration === generation) {
+          this.offerInProgressGeneration = null;
+        }
       });
-    }
 
-    (pc as any).onicecandidate = (event: any) => {
-      if ((pc as any).signalingState === 'closed') {
-        return;
-      }
-      if (event.candidate) {
-        // console.log(`${DEBUG_PREFIX} New ICE candidate:`, {
-        //   candidate: event.candidate.candidate,
-        //   sdpMid: event.candidate.sdpMid,
-        //   sdpMLineIndex: event.candidate.sdpMLineIndex,
-        // });
-        if (onIceCandidate) {
-          onIceCandidate(event.candidate);
-        }
-      } else {
-        // console.log(`${DEBUG_PREFIX} ICE gathering complete`);
-      }
-    };
-
-    (pc as any).ontrack = (event: any) => {
-      // Ignore remote-track events fired after the pc was closed/cleaned up
-      // (a late track from a closing connection must not resurrect the call).
-      if (
-        (pc as any).signalingState === 'closed' ||
-        pc.connectionState === 'closed'
-      ) {
-        // console.log(
-        //   `${DEBUG_PREFIX} Ignoring remote track from closed peer connection`,
-        // );
-        return;
-      }
-      // console.log(`${DEBUG_PREFIX} Received remote track:`, {
-      //   kind: event.track.kind,
-      //   streams: event.streams?.length || 0,
-      // });
-      if (event.streams && event.streams[0]) {
-        const remoteStream = event.streams[0];
-        this.remoteStream = remoteStream;
-        // console.log(
-        //   `${DEBUG_PREFIX} Remote stream set with tracks:`,
-        //   remoteStream.getTracks().length,
-        // );
-        if (onRemoteTrack) {
-          onRemoteTrack(event);
-        }
-      }
-    };
-
-    (pc as any).onconnectionstatechange = () => {
-      if (!pc) {
-        return;
-      }
-      const state = pc.connectionState;
-      // console.log(
-      //   `${DEBUG_PREFIX} Connection state changed: ${state} (pc active: ${
-      //     this.pc === pc
-      //   })`,
-      // );
-      if (this.pc === pc) {
-        onStateChange?.();
-      }
-    };
-
-    (pc as any).oniceconnectionstatechange = () => {
-      if (!pc) {
-        return;
-      }
-      const state = pc.iceConnectionState;
-      // console.log(
-      //   `${DEBUG_PREFIX} ICE connection state changed: ${state} (pc active: ${
-      //     this.pc === pc
-      //   })`,
-      // );
-      if (this.pc === pc) {
-        onStateChange?.();
-      }
-    };
-
-    return pc;
+    this.activeOffer = {id, sdp: offer.sdp, promise};
+    return promise;
   }
 
+  // Legacy individual SDP methods retained for other call paths.
   async setRemoteDescription(description: any): Promise<void> {
-    if (!this.pc || this.isPcClosed()) {
+    const peer = this.pc;
+    const generation = this.generation;
+    if (!peer || this.isPcClosed(peer)) {
       throw new Error('PeerConnection not created or already closed');
     }
-    const rtcDesc = new RTCSessionDescription(description);
-    // console.log(`${DEBUG_PREFIX} Setting remote description:`, rtcDesc.type);
-    await this.pc.setRemoteDescription(rtcDesc);
-    // console.log(`${DEBUG_PREFIX} ✅ Remote description set successfully`);
+    await peer.setRemoteDescription(new RTCSessionDescription(description));
+    this.assertCurrent(peer, generation);
   }
 
-  async createAnswer(): Promise<{type: string; sdp: string}> {
-    if (!this.pc || this.isPcClosed()) {
+  async createAnswer(): Promise<Description> {
+    const peer = this.pc;
+    const generation = this.generation;
+    if (!peer || this.isPcClosed(peer)) {
       throw new Error('PeerConnection not created or already closed');
     }
-    // console.log(`${DEBUG_PREFIX} Creating answer...`);
-    const answer = await this.pc.createAnswer();
-    await this.pc.setLocalDescription(answer);
-    // console.log(`${DEBUG_PREFIX} Answer created and set as local description`);
-    return {
-      type: answer.type,
-      sdp: answer.sdp,
-    };
-  }
-
-  setNegotiation(inProgress: boolean) {
-    this.negotiationInProgress = inProgress;
-    if (!inProgress && this.pendingCleanupAfterNegotiation) {
-      this.pendingCleanupAfterNegotiation = false;
-      this.cleanup('deferred_after_negotiation');
-    }
-  }
-
-  isNegotiating(): boolean {
-    return this.negotiationInProgress;
+    const answer = await peer.createAnswer();
+    this.assertCurrent(peer, generation);
+    await peer.setLocalDescription(answer);
+    this.assertCurrent(peer, generation);
+    const localDescription = (peer as any).localDescription || answer;
+    return {type: localDescription.type, sdp: localDescription.sdp};
   }
 
   async setLocalDescription(description: any): Promise<void> {
-    if (!this.pc || this.isPcClosed()) {
+    const peer = this.pc;
+    const generation = this.generation;
+    if (!peer || this.isPcClosed(peer)) {
       throw new Error('PeerConnection not created or already closed');
     }
-    const rtcDesc = new RTCSessionDescription(description);
-    // console.log(`${DEBUG_PREFIX} Setting local description:`, rtcDesc.type);
-    await this.pc.setLocalDescription(rtcDesc);
-    // console.log(`${DEBUG_PREFIX} ✅ Local description set successfully`);
+    await peer.setLocalDescription(new RTCSessionDescription(description));
+    this.assertCurrent(peer, generation);
   }
 
-  async addIceCandidate(candidate: any): Promise<void> {
-    // console.log(
-    //   `${DEBUG_PREFIX} addIceCandidate called, pc exists: ${!!this
-    //     .pc}, pc closed: ${this.isPcClosed()}`,
-    // );
+  queueIceCandidate(candidate: any, negotiationId?: string): void {
+    if (
+      !candidate ||
+      (negotiationId && this.retiredNegotiationIds.has(negotiationId))
+    ) {
+      return;
+    }
+    if (this.queuedIceCandidates.length >= MAX_QUEUED_CANDIDATES) {
+      this.queuedIceCandidates.shift();
+    }
+    this.queuedIceCandidates.push({candidate, negotiationId});
+  }
 
-    // Queue if peer connection doesn't exist yet
-    if (!this.pc || this.isPcClosed()) {
-      // console.log(
-      //   `${DEBUG_PREFIX} Peer connection not ready, queuing ICE candidate`,
-      // );
-      this.queuedIceCandidates.push(candidate);
+  private takeCurrentCandidates(): QueuedCandidate[] {
+    const ready: QueuedCandidate[] = [];
+    const remaining: QueuedCandidate[] = [];
+    for (const entry of this.queuedIceCandidates) {
+      if (
+        entry.negotiationId &&
+        this.retiredNegotiationIds.has(entry.negotiationId)
+      ) {
+        continue;
+      }
+      if (
+        !entry.negotiationId ||
+        entry.negotiationId === this.currentNegotiationId
+      ) {
+        ready.push(entry);
+      } else {
+        remaining.push(entry);
+      }
+    }
+    this.queuedIceCandidates = remaining;
+    return ready;
+  }
+
+  // Retains the existing callers' raw-candidate return shape.
+  takeQueuedIceCandidates(): any[] {
+    return this.takeCurrentCandidates().map(entry => entry.candidate);
+  }
+
+  async addIceCandidate(candidate: any, negotiationId?: string): Promise<void> {
+    if (!candidate) {
+      return;
+    }
+    if (negotiationId && this.retiredNegotiationIds.has(negotiationId)) {
+      console.log(DEBUG_PREFIX, 'STALE ICE IGNORED', negotiationId);
       return;
     }
 
-    const remoteDesc = (this.pc as any).remoteDescription;
-    if (!remoteDesc) {
-      // console.log(
-      //   `${DEBUG_PREFIX} Remote description not ready, queuing ICE candidate`,
-      // );
-      this.queuedIceCandidates.push(candidate);
+    const peer = this.pc;
+    const generation = this.generation;
+    if (
+      !peer ||
+      this.isPcClosed(peer) ||
+      !(peer as any).remoteDescription ||
+      (negotiationId && negotiationId !== this.currentNegotiationId)
+    ) {
+      this.queueIceCandidate(candidate, negotiationId);
+      return;
+    }
+
+    if (!matchesUfrag(candidate, (peer as any).remoteDescription?.sdp)) {
+      // A tagged stale candidate is discarded. An untagged candidate may
+      // have arrived just before a new legacy offer, so hold it until SDP.
+      if (!negotiationId) {
+        this.queueIceCandidate(candidate);
+      }
       return;
     }
 
     try {
-      const iceCandidate = new RTCIceCandidate(candidate);
-      // console.log(`${DEBUG_PREFIX} Adding ICE candidate`);
-      await this.pc.addIceCandidate(iceCandidate);
-      // console.log(`${DEBUG_PREFIX} ICE candidate added`);
+      await peer.addIceCandidate(new RTCIceCandidate(candidate));
+      if (this.isCurrent(peer, generation)) {
+        console.log(
+          DEBUG_PREFIX,
+          'REMOTE ICE ADDED',
+          this.currentNegotiationId,
+        );
+      }
     } catch (error) {
-      // console.log(`${DEBUG_PREFIX} Error adding ICE candidate:`, error);
+      if (this.isCurrent(peer, generation)) {
+        console.warn(DEBUG_PREFIX, 'REMOTE ICE FAILED', error);
+      }
     }
   }
 
   async processQueuedIceCandidates(): Promise<void> {
-    if (
-      !this.pc ||
-      this.isPcClosed() ||
-      this.queuedIceCandidates.length === 0
-    ) {
+    const peer = this.pc;
+    const generation = this.generation;
+    if (!peer || this.isPcClosed(peer) || !(peer as any).remoteDescription) {
       return;
     }
 
-    // console.log(
-    //   `${DEBUG_PREFIX} Processing ${this.queuedIceCandidates.length} queued ICE candidates`,
-    // );
-
-    for (const candidate of this.queuedIceCandidates) {
+    for (const entry of this.takeCurrentCandidates()) {
+      if (!this.isCurrent(peer, generation)) {
+        return;
+      }
+      if (!matchesUfrag(entry.candidate, (peer as any).remoteDescription.sdp)) {
+        continue;
+      }
       try {
-        const iceCandidate = new RTCIceCandidate(candidate);
-        await this.pc.addIceCandidate(iceCandidate);
-        // console.log(`${DEBUG_PREFIX} Queued ICE candidate added`);
+        await peer.addIceCandidate(new RTCIceCandidate(entry.candidate));
       } catch (error) {
-        // console.log(
-        //   `${DEBUG_PREFIX} Error adding queued ICE candidate:`,
-        //   error,
-        // );
+        if (this.isCurrent(peer, generation)) {
+          console.warn(DEBUG_PREFIX, 'QUEUED ICE FAILED', error);
+        }
       }
     }
+  }
 
-    this.queuedIceCandidates = [];
+  getNegotiationId(): string | undefined {
+    return this.currentNegotiationId;
+  }
+
+  setNegotiation(inProgress: boolean): void {
+    this.negotiationInProgress = inProgress;
+    if (!inProgress && this.pendingCleanup) {
+      const pending = this.pendingCleanup;
+      this.pendingCleanup = null;
+      // Only the same peer/generation may be affected by deferred cleanup.
+      if (pending.peer === this.pc && pending.generation === this.generation) {
+        void this.cleanup('deferred_after_negotiation', true);
+      }
+    }
+  }
+
+  isNegotiating(): boolean {
+    return (
+      this.negotiationInProgress || this.offerInProgressGeneration !== null
+    );
   }
 
   hasLivePeerConnection(): boolean {
-    return !!this.pc && !this.isPcClosed();
+    return (
+      !!this.pc &&
+      !this.isPcClosed(this.pc) &&
+      (this.pc as any).connectionState !== 'failed' &&
+      (this.pc as any).iceConnectionState !== 'failed'
+    );
   }
 
   isMediaConnected(): boolean {
@@ -343,40 +620,28 @@ class WebRTCService {
     ) {
       return false;
     }
+    // Retain the existing compatibility check for native WebRTC versions.
+    // This is connection status, not proof of RTP arriving.
     return (
       connectionState === 'connected' ||
-      iceConnectionState === 'connected' ||
-      iceConnectionState === 'completed'
+      ['connected', 'completed'].includes(iceConnectionState)
     );
   }
 
-  /** Drops a stale peer connection but keeps the microphone and queued ICE. */
+  /** For background/foreground recovery only; never stops the microphone. */
   releasePeerConnection(): void {
-    const pc = this.pc as any;
-    this.pc = null;
-    this.remoteStream = null;
-    if (!pc) {
-      return;
-    }
-    pc.onicecandidate = null;
-    pc.ontrack = null;
-    pc.onconnectionstatechange = null;
-    pc.oniceconnectionstatechange = null;
-    try {
-      pc.close();
-    } catch (e) {
-      // Already closed.
-    }
-  }
-
-  queueIceCandidate(candidate: any): void {
-    this.queuedIceCandidates.push(candidate);
-  }
-
-  takeQueuedIceCandidates(): any[] {
-    const queued = this.queuedIceCandidates;
-    this.queuedIceCandidates = [];
-    return queued;
+    this.retireNegotiation(this.currentNegotiationId);
+    this.currentNegotiationId = undefined;
+    this.generation += 1;
+    this.activeOffer = null;
+    this.offerInProgressGeneration = null;
+    this.pendingCleanup = null;
+    this.closePeerOnly();
+    this.queuedIceCandidates = this.queuedIceCandidates.filter(
+      entry =>
+        !entry.negotiationId ||
+        !this.retiredNegotiationIds.has(entry.negotiationId),
+    );
   }
 
   isRemoteDescriptionReady(): boolean {
@@ -395,168 +660,99 @@ class WebRTCService {
     return this.pc;
   }
 
-  // Safe snapshot of the peer connection state. Returns null when no
-  // connection exists; never throws, unlike reading pc.connectionState /
-  // pc.iceConnectionState directly when the pc has been closed and nulled.
   getConnectionStatus(): {
     connectionState: string;
     iceConnectionState: string;
     signalingState: string;
   } | null {
-    if (!this.pc) {
+    const peer = this.pc as any;
+    if (!peer) {
       return null;
     }
     return {
-      connectionState: (this.pc as any).connectionState,
-      iceConnectionState: (this.pc as any).iceConnectionState,
-      signalingState: (this.pc as any).signalingState,
+      connectionState: peer.connectionState,
+      iceConnectionState: peer.iceConnectionState,
+      signalingState: peer.signalingState,
     };
   }
 
-  async cleanup(source?: string, force: boolean = false): Promise<void> {
-    // console.log(
-    //   `${DEBUG_PREFIX} Cleaning up WebRTC resources` +
-    //     `${source ? ` [trigger: ${source}]` : ''}` +
-    //     `${force ? ' (forced)' : ''}`,
-    // );
-
+  /**
+   * FINAL call cleanup only. Do not call cleanup from AppState changes or
+   * WebRTC disconnected/failed events; those are recovery paths.
+   * For real hangup use cleanup('call_ended', true).
+   */
+  async cleanup(source?: string, force = false): Promise<void> {
     if (!force && this.negotiationInProgress) {
-      // console.log(
-      //   `${DEBUG_PREFIX} Deferring cleanup during offer/answer negotiation` +
-      //     `${source ? ` [trigger: ${source}]` : ''}`,
-      // );
-      this.pendingCleanupAfterNegotiation = true;
+      this.pendingCleanup = {peer: this.pc, generation: this.generation};
       return;
     }
 
-    if (this.localStream) {
-      this.localStream.getTracks().forEach(track => {
-        // console.log(`${DEBUG_PREFIX} Stopping track:`, track.kind);
-        track.stop();
-      });
-      this.localStream = null;
-    }
-
-    const pc = this.pc;
-    if (pc) {
-      // console.log(
-      //   `${DEBUG_PREFIX} Destroying RTCPeerConnection (connection=${
-      //     pc.connectionState
-      //   }, ice=${pc.iceConnectionState}, signaling=${
-      //     (pc as any).signalingState
-      //   })`,
-      // );
-      // Detach every handler BEFORE close(). react-native-webrtc fires
-      // connectionstatechange -> 'closed' and iceconnectionstatechange ->
-      // 'closed' asynchronously after close(); with this.pc already nulled,
-      // the old handlers dereferenced this.pc and crashed with
-      // "Cannot read property 'connectionState' of null".
-      (pc as any).onicecandidate = null;
-      (pc as any).ontrack = null;
-      (pc as any).onconnectionstatechange = null;
-      (pc as any).oniceconnectionstatechange = null;
-      try {
-        pc.close();
-      } catch (e) {
-        // console.log(`${DEBUG_PREFIX} Error closing RTCPeerConnection:`, e);
-      }
-      this.pc = null;
-    } else {
-      // console.log(
-      //   `${DEBUG_PREFIX} No peer connection to destroy${
-      //     source ? ` [trigger: ${source}]` : ''
-      //   }`,
-      // );
-    }
-
+    console.log(DEBUG_PREFIX, 'FINAL CLEANUP', {source, force});
+    this.negotiationInProgress = false;
+    this.pendingCleanup = null;
+    this.releasePeerConnection();
+    this.micGeneration += 1;
+    this.pendingLocalStreamPromise = null;
+    this.localStream?.getTracks().forEach(track => track.stop());
+    this.localStream = null;
     this.remoteStream = null;
     this.queuedIceCandidates = [];
-    // console.log(
-    //   `${DEBUG_PREFIX} Cleanup complete${
-    //     source ? ` [trigger: ${source}]` : ''
-    //   }`,
-    // );
+    this.retiredNegotiationIds.clear();
+    this.callbacks = {};
+    this.muted = false;
+    this._speakerOn = false;
   }
 
   async toggleMute(): Promise<boolean> {
-    if (this.localStream) {
-      const audioTracks = this.localStream.getAudioTracks();
-      if (audioTracks.length > 0) {
-        const track = audioTracks[0];
-        track.enabled = !track.enabled;
-        // console.log(`${DEBUG_PREFIX} Mute toggled, enabled:`, track.enabled);
-        return !track.enabled;
-      }
-    }
-    return false;
+    this.muted = !this.muted;
+    this.localStream?.getAudioTracks().forEach(track => {
+      track.enabled = !this.muted;
+    });
+    return this.muted;
   }
 
+  // The original method's enabled argument means microphone enabled,
+  // not muted. Preserve that contract.
   setMute(enabled: boolean): boolean {
-    if (this.localStream) {
-      const audioTracks = this.localStream.getAudioTracks();
-      if (audioTracks.length > 0) {
-        const track = audioTracks[0];
-        track.enabled = enabled;
-        // console.log(`${DEBUG_PREFIX} Mute set to:`, enabled);
-        return true;
-      }
-    }
-    return false;
+    this.muted = !enabled;
+    this.localStream?.getAudioTracks().forEach(track => {
+      track.enabled = enabled;
+    });
+    return !!this.localStream?.getAudioTracks().length;
   }
 
-  /**
-   * Toggle the audio output route between speaker and earpiece.
-   * Uses InCallManager to switch the system audio output.
-   * Automatically handles wired headset and Bluetooth headset routing.
-   */
   async toggleAudioRoute(): Promise<boolean> {
     try {
-      if (Platform.OS === 'android') {
-        const currentSpeakerState = this._speakerOn;
-        const newSpeakerState = !currentSpeakerState;
-
-        if (newSpeakerState) {
-          InCallManager.setForceSpeakerphoneOn(true);
-        } else {
-          InCallManager.setForceSpeakerphoneOn(false);
-        }
-        this._speakerOn = newSpeakerState;
-        // console.log(
-        //   `${DEBUG_PREFIX} Audio route set to SPEAKER:`,
-        //   newSpeakerState,
-        // );
-        return newSpeakerState;
+      if (Platform.OS !== 'android') {
+        return false;
       }
-      return false;
-    } catch (e) {
-      // console.log(`${DEBUG_PREFIX} Error toggling audio route:`, e);
+      const next = !this._speakerOn;
+      InCallManager.setForceSpeakerphoneOn(next);
+      this._speakerOn = next;
+      return next;
+    } catch (error) {
+      console.warn(DEBUG_PREFIX, 'Audio route failed', error);
       return false;
     }
   }
 
-  private _speakerOn = false;
-
-  /** Reapplies the mute and speaker choices held in the call store. */
   restoreAudioSettings(muted: boolean, speakerOn: boolean): void {
+    this.muted = muted;
     this.localStream?.getAudioTracks().forEach(track => {
       track.enabled = !muted;
     });
     this.remoteStream?.getAudioTracks().forEach(track => {
       track.enabled = true;
     });
-    this._speakerOn = speakerOn;
-    if (Platform.OS === 'android' && speakerOn) {
-      try {
-        InCallManager.setForceSpeakerphoneOn(true);
-      } catch (e) {
-        this._speakerOn = false;
-      }
+
+    if (Platform.OS === 'android') {
+      InCallManager.setForceSpeakerphoneOn(speakerOn);
+      this._speakerOn = speakerOn;
+    } else {
+      this._speakerOn = false;
     }
   }
 
-  /**
-   * Returns true if the handsfree / speaker route is active.
-   */
   async isSpeakerOn(): Promise<boolean> {
     return this._speakerOn;
   }
